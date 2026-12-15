@@ -1,0 +1,7 @@
+{
+  "computer": "MY-NAS",
+  "host": "nas.example.org",
+  "user": "download",
+  "directory": "D:\\Apps\\Portal Gun",
+  "port": 19781
+}

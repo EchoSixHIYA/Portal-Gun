@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Portal Gun · NAS 聚合下载站</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+<svg class="sprites" aria-hidden="true"><defs>
+  <symbol id="i-user" viewBox="0 0 24 24"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21a8 7 0 0 1 16 0"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a4.6 4.6 0 0 0 7 .5l3-3a4.8 4.8 0 0 0-7-7l-1.7 1.7M14 11a4.6 4.6 0 0 0-7-.5l-3 3a4.8 4.8 0 0 0 7 7l1.7-1.7"/></symbol>
+  <symbol id="i-scan" viewBox="0 0 24 24"><path d="M9 4H5a1 1 0 0 0-1 1v4m11-5h4a1 1 0 0 1 1 1v4M4 15v4a1 1 0 0 0 1 1h4m6 0h4a1 1 0 0 0 1-1v-4M3 12h18"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M2 7V5a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM2 9h20"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="m15 5 4 4M4 20l4-1L21 6l-4-4L4 15Z"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 2h8l5 5v15H5V2Zm7 1v5h5M9 12h6m-6 4h6"/></symbol>
+  <symbol id="i-tasks" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M3 16v3a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 10a8 8 0 0 0-14-4L3 9m0-6v6h6m-5 5a8 8 0 0 0 14 4l3-3m0 6v-6h-6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><path d="M5 11v1M12 11v1M19 11v1"/></symbol>
+  <symbol id="i-top" viewBox="0 0 24 24"><path d="M4 4h16M12 21V9m-5 5 5-5 5 5"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m6 4 13 8-13 8Z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M6 7l1 14h10l1-14M10 10v7m4-7v7"/></symbol>
+  <symbol id="i-skip" viewBox="0 0 24 24"><path d="m5 5 10 7-10 7Zm13 0v14"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h12v12H9zM15 5V3H3v12h2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5L20 6"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><path d="M5 10h14v11H5zM8 10V7a4 4 0 1 1 8 0v3M12 14v3"/></symbol>
+  <symbol id="i-video" viewBox="0 0 24 24"><path d="m10 9 5 3-5 3ZM3 5h18v14H3Z"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><path d="M3 4h18v16H3ZM3 17l6-6 4 4 3-3 5 5M15 8h.1"/></symbol>
+  <symbol id="i-zip" viewBox="0 0 24 24"><path d="M6 2h12v20H6ZM12 3v2m0 3v2m0 3v4"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V6l11-2v12M9 18a3 2.5 0 1 1-6 0 3 2.5 0 0 1 6 0Zm11-2a3 2.5 0 1 1-6 0 3 2.5 0 0 1 6 0Z"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 11v5m0-9v.5"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><path d="M3 4h18v7H3Zm0 9h18v7H3ZM6 7.5h.5m-.5 9h.5"/></symbol>
+  <symbol id="i-paste" viewBox="0 0 24 24"><path d="M9 5H6a2 2 0 0 0-2 2v13a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7a2 2 0 0 0-2-2h-3M9 3h6v4H9zM8 12h8m-8 4h5"/></symbol>
+</defs></svg>
+<header><div class="wrap line">
+  <div class="brand">
+    <img id="banner" src="/banner.png" width="2172" height="724" alt="Portal Gun">
+    <span hidden>Portal Gun</span>
+  </div>
+  <div class="line header-tools">
+    <span id="network"><i></i><span>连接中</span></span>
+    <button id="account-btn" aria-haspopup="dialog"><span class="avatar"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg></span><span id="badge">网盘账号</span><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></button>
+  </div>
+</div></header>
+<main class="wrap">
+  <section class="hero" id="drop">
+    <svg class="art" aria-hidden="true" viewBox="0 0 420 236" fill="none">
+ <defs>
+  <linearGradient id="front" x2="0.3" y2="1"><stop stop-color="#fff"/><stop offset=".6" stop-color="#edf7ff"/><stop offset="1" stop-color="#bed9ff"/></linearGradient>
+  <linearGradient id="shadow" x2="1" y2=".3"><stop stop-color="#538aff"/><stop offset=".5" stop-color="#bddaff"/><stop offset="1" stop-color="#75a7ff"/></linearGradient>
+  <linearGradient id="base"><stop stop-color="#d7ebff"/><stop offset=".45" stop-color="#86b1ff"/><stop offset=".5" stop-color="#6394fb"/><stop offset="1" stop-color="#3261e4"/></linearGradient>
+  <linearGradient id="glass" x2=".7" y2="1"><stop stop-color="#f1fcff"/><stop offset="1" stop-color="#93c0ff"/></linearGradient>
+  <linearGradient id="arrow" x2="0" y2="1"><stop stop-color="#67a8ff"/><stop offset="1" stop-color="#1649e4"/></linearGradient>
+  <filter id="glow" x="-60%" y="-80%" width="220%" height="260%"><feGaussianBlur stdDeviation="12"/></filter>
+  <path id="cloudshape" d="M-48 22a29 29 0 0 1-1-58A43 43 0 0 1 32-48a35 35 0 1 1 16 70Z"/>
+  <g id="drive">
+   <path d="M-91 0v16q0 6 11 11l67 29q13 6 26 0l69-30q9-4 9-10V0Z" fill="url(#base)" stroke="#b9e0ff" stroke-width="1.1"/>
+   <path d="M-84-8q-14 7-1 14l71 31q14 6 28 0L85 6q13-7-1-14L14-38q-14-6-28 0Z" fill="url(#glass)" stroke="#eefaff" stroke-width="1.5"/>
+   <path d="M-69 19l37 16" stroke="#5c8ff5" stroke-width="3.5" stroke-linecap="round"/>
+   <circle cx="66" cy="23" r="2.6" fill="#81ffe3"/><circle cx="75" cy="19" r="2.6" fill="#e6ffff"/>
+  </g>
+ </defs>
+ <g stroke="#cce8ff" stroke-width="1" opacity=".33">
+  <path d="m3 192 109-51h49m102-27 76-36 32 14 67-32m-183 80 90-42 58 26 38-17M99 241l43-21h76l118-53 96 45M60 48l91 42m163 40 123-56M31 120l75 35m154 40 53 23 48-22 64 29"/>
+  <path stroke-dasharray="4 6" d="M84 7l85 40m136 14 76-36m-38 108 84 40m-383 39 86-40m59 28-80 36M22 87l113 53"/>
+ </g>
+ <g fill="#e6f7ff"><circle cx="111" cy="141" r="3"/><circle cx="339" cy="78" r="3"/><circle cx="361" cy="196" r="3"/><path d="m99 59 2 7 7 2-7 2-2 7-2-7-7-2 7-2Zm223-22 2 6 6 2-6 2-2 6-2-6-6-2 6-2Zm41 93 2 8 8 2-8 2-2 8-2-8-8-2 8-2Z"/></g>
+ <g transform="translate(224 140)">
+  <ellipse cy="45" rx="107" ry="33" fill="#103aba" opacity=".6" filter="url(#glow)"/>
+  <use href="#drive" y="16"/><use href="#drive" y="-9"/>
+  <ellipse cy="-10" rx="61" ry="13" fill="#3d70f1" opacity=".6" filter="url(#glow)"/>
+  <path d="M-55-61V-5M-37-70v74M48-66V0M65-64v49" stroke="#e5fdff" stroke-dasharray="4 5" opacity=".8"/>
+  <g transform="translate(1 -43) rotate(-5)">
+   <use href="#cloudshape" x="9" y="6" fill="url(#shadow)"/>
+   <use href="#cloudshape" fill="url(#front)" stroke="white" stroke-width="2"/>
+   <path d="M-7-52q-4 0-4 4v24h-13q-5 0-2 5L-3 4q3 3 6 0l23-23q3-5-2-5H11v-24q0-4-4-4Z" fill="url(#arrow)" stroke="#fff" stroke-width="1.8"/>
+  </g>
+ </g>
+</svg>
+    <div class="hero-content">
+      <h1>新建下载</h1>
+      <p class="supported">网盘分享 <span>·</span> HTTP(S) <span>·</span> 磁力 / BT <span>·</span> 电驴 <span>·</span> FTP(S) <span>·</span> M3U8</p>
+      <form id="parse" autocomplete="off">
+        <div class="field link"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg><input id="link" aria-label="下载链接" placeholder="粘贴下载链接，或拖入 .torrent 种子" maxlength="16384" required>
+        <button type="button" id="paste" class="iconbtn" title="粘贴分享链接" aria-label="粘贴分享链接"><svg class="icon" aria-hidden="true"><use href="#i-paste"/></svg></button></div>
+        <input id="code" aria-label="提取码" placeholder="提取码（选填）" maxlength="16">
+        <button id="resolve" class="primary"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg><span>解析链接</span></button>
+      </form>
+      <div class="entry-actions">
+        <button class="savepath" id="path-btn" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span>保存到</span><b id="root">NAS 下载目录</b><svg class="icon" aria-hidden="true"><use href="#i-edit"/></svg></button>
+        <div class="entry-tools">
+          <input type="file" id="torrent" hidden accept=".torrent,application/x-bittorrent">
+          <button id="open-torrent"><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg>打开种子</button>
+          <button id="open-batch" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-tasks"/></svg>批量链接</button>
+        </div>
+      </div>
+    </div>
+  </section>
+  <div id="warning" role="status" hidden></div>
+  <div id="limits" class="line" hidden></div>
+  <section class="panel">
+    <div class="toolbar line">
+      <div class="tabs" role="tablist" aria-label="下载管理">
+        <button id="files-tab" role="tab" aria-controls="files" aria-selected="true"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>文件列表<span id="file-count" hidden></span></button>
+        <button id="queue-tab" role="tab" aria-controls="queue" aria-selected="false"><svg class="icon" aria-hidden="true"><use href="#i-tasks"/></svg>下载队列<span id="job-count">0</span></button>
+      </div>
+      <div class="tools line">
+        <select id="state" aria-label="筛选任务状态" hidden>
+          <option value="all">全部状态</option><option value="queued">等待下载</option>
+          <option value="running">进行中</option><option value="paused">已暂停</option>
+          <option value="error">需处理</option><option value="done">已完成</option><option value="skipped">已跳过</option>
+        </select>
+        <label class="field search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="search" placeholder="搜索文件" aria-label="搜索文件"></label>
+        <button id="refresh" class="iconbtn" aria-label="刷新队列" title="刷新队列" hidden><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+      </div>
+    </div>
+    <div id="files" role="tabpanel" aria-labelledby="files-tab">
+      <div class="filehead grid tablehead"><input type="checkbox" id="pick-files" aria-label="全选匹配的文件" disabled><span>文件名<span id="source-name"></span></span><span>大小</span><span>类型</span></div>
+      <div id="preview-warning" class="hint" hidden></div>
+      <div id="file-list" class="list"></div>
+      <div class="bottom line">
+        <div class="selection">已选 <strong id="n-files">0</strong> 个文件 <span class="divider">/</span> <b id="total">0 B</b></div>
+        <button class="primary" id="download" disabled><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>下载到 NAS</button>
+      </div>
+    </div>
+    <div id="queue" role="tabpanel" aria-labelledby="queue-tab" hidden>
+      <div id="bulk" class="line" hidden>
+        <strong id="n-jobs"></strong>
+        <div class="line bulk-tools">
+          <button data-command="prioritize"><svg class="icon" aria-hidden="true"><use href="#i-top"/></svg>置顶</button>
+          <button data-command="pause"><svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg>暂停</button>
+          <button data-command="retry"><svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>继续 / 重试</button>
+          <button data-command="skip"><svg class="icon" aria-hidden="true"><use href="#i-skip"/></svg>跳过</button>
+          <button data-command="remove" class="danger"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>移除</button>
+        </div>
+      </div>
+      <div class="jobhead grid tablehead"><input type="checkbox" id="pick-jobs" aria-label="全选当前任务"><span>文件名</span><span>进度</span><span>状态</span><span>操作</span></div>
+      <div id="job-list" class="list"></div>
+      <div class="bottom line queue-summary"><span id="summary"></span><div class="line"><button class="textbtn" id="hold" hidden>暂停队列</button><button id="clear" class="textbtn"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>清空已完成</button></div></div>
+    </div>
+  </section>
+  <footer class="line"><span><svg class="icon" aria-hidden="true"><use href="#i-server"/></svg>NAS · Gopeed</span><button id="manage-cookie"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>管理网盘凭证</button></footer>
+</main>
+<dialog id="batch" aria-labelledby="batch-title">
+  <div class="line"><h2 id="batch-title">批量解析</h2><button class="iconbtn close" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <form id="batch-form" autocomplete="off">
+    <label for="links">每行一条链接，最多 16 条</label>
+    <textarea id="links" required rows="7" maxlength="262144" placeholder="粘贴网盘分享、文件直链、磁力或电驴链接&#10;提取码请跟在对应链接后面" spellcheck="false"></textarea>
+    <p>只提交勾选的文件。P2P 任务会连接其他节点，下载时可能同时上传数据。</p>
+    <div class="line dialog-actions"><span id="batch-count" role="status"></span><button id="batch-run" class="primary">开始解析</button></div>
+  </form>
+  <div role="status" class="feedback"></div>
+</dialog>
+<dialog id="account" aria-labelledby="account-title">
+  <div class="line"><h2 id="account-title">网盘账号</h2><button class="iconbtn close" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <select id="provider" aria-label="选择网盘">
+    <option value="quark">夸克网盘</option><option value="uc">UC 网盘</option>
+    <option value="ali">阿里云盘</option><option value="xunlei">迅雷云盘</option>
+    <option value="baidu">百度网盘</option>
+  </select>
+  <p id="account-info"></p>
+  <form id="login" autocomplete="off">
+    <label for="cookie" id="credential-label">登录 Cookie</label>
+    <input id="cookie" type="password" placeholder="粘贴完整的夸克网盘 Cookie" maxlength="32768" autocomplete="new-password" required>
+    <p id="account-help"></p>
+    <label id="transfer-option" hidden><input id="transfer" type="checkbox">允许转存至指定云端文件夹，下载后保留副本</label>
+    <div id="baidu-path" hidden>
+      <label for="baidu-folder">已有的百度网盘文件夹</label>
+      <input id="baidu-folder" placeholder="例如 /NAS下载" maxlength="513">
+      <p>实验功能会占用网盘空间。转存后使用本人的普通账号请求下载节点，速度取决于网盘授权。</p>
+    </div>
+    <div class="line dialog-actions"><button type="button" id="unbind" class="danger" hidden>移除账号</button><button type="button" id="check" hidden>检查空间</button><button class="primary" id="bind">验证并保存</button></div>
+  </form>
+  <div role="status" class="feedback"></div>
+</dialog>
+<dialog id="location" aria-labelledby="location-title">
+  <div class="line"><h2 id="location-title">保存到 NAS</h2><button class="iconbtn close" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <p id="root-note"></p>
+  <form id="folder-form">
+    <label for="folder">子目录（选填）</label>
+    <input id="folder" maxlength="500" placeholder="例如 影视/第一季">
+    <p>保留分享内的文件夹结构。留空将保存到下载根目录。</p>
+    <button class="primary">确认位置</button>
+  </form>
+  <div role="status" class="feedback"></div>
+</dialog>
+<dialog id="details" aria-labelledby="job-name">
+  <div class="line"><h2>任务详情</h2><button class="iconbtn close" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <h3 id="job-name"></h3><p id="job-path"></p><p id="job-details"></p><div class="err" id="job-error"></div>
+  <div id="part-list"></div>
+</dialog>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>

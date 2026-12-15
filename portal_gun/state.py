@@ -1,0 +1,214 @@
+"""Local queue and Windows user-bound secret storage. Always run on the NAS."""
+from __future__ import annotations
+
+import base64
+import ctypes as ct
+import json
+import os
+import re
+import secrets
+import sqlite3
+import tomllib
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+PACKAGE = Path(__file__).resolve().parent
+BASE = PACKAGE.parent
+MAX_CONNECTIONS = 1024  # GeZi v2.4.5 output tier
+
+
+class Problem(Exception):
+    """A message safe to display in the client. Never include URLs or credentials."""
+
+
+@dataclass
+class Settings:
+    root: Path = BASE / "downloads"
+    state: Path = BASE / ".state"
+    executable: Path = BASE / ".runtime/gopeed-web-v2.0.0-windows-amd64/gopeed.exe"
+    port: int = 19781
+    go_port: int = 19782
+    connections: int = MAX_CONNECTIONS
+    cleanup: bool = True
+    p2p_upload_kib: int = 1024
+    seed_seconds: int = 1
+    seed_ratio: float = 0.0
+
+    def connections_for(self, size: int) -> int:
+        # GeZi's size tiers bound the useful work per file. Gopeed also splits dynamically.
+        unit = 512 if size < 8 << 20 else 256 if size < 64 << 20 else 128
+        part = unit << 10
+        return min(self.connections, max(1, (size + part - 1) // part))
+
+    @classmethod
+    def load(cls):
+        file = BASE / "local.toml"
+        data = tomllib.loads(file.read_text(encoding="utf-8-sig")) if file.exists() else {}
+        if set(data) - {"root", "connections", "cleanup", "port", "go_port",
+                        "p2p_upload_kib", "seed_seconds", "seed_ratio"}:
+            raise Problem("local.toml 中有未知设置")
+        if "root" in data:
+            data["root"] = BASE / data["root"]
+        cfg = cls(**data)
+        if (type(cfg.connections) is not int or not 1 <= cfg.connections <= MAX_CONNECTIONS
+                or type(cfg.cleanup) is not bool
+                or type(cfg.p2p_upload_kib) is not int or not 0 <= cfg.p2p_upload_kib <= 1048576
+                or type(cfg.seed_seconds) is not int or not 1 <= cfg.seed_seconds <= 604800
+                or type(cfg.seed_ratio) not in (int, float) or not 0 <= cfg.seed_ratio <= 100
+                or not 1024 <= cfg.port <= 65535 or not 1024 <= cfg.go_port <= 65535
+                or cfg.port == cfg.go_port):
+            raise Problem("请检查端口、连接数和清理设置")
+        cfg.root = cfg.root.resolve()
+        if cfg.root.anchor == str(cfg.root) or str(cfg.root).startswith("\\\\"):
+            raise Problem("请选择 NAS 本机盘上的专用下载文件夹")
+        for folder in (BASE, cfg.state, BASE / ".runtime", BASE / ".venv", PACKAGE):
+            if folder.is_relative_to(cfg.root) or (folder != BASE and cfg.root.is_relative_to(folder)):
+                raise Problem("下载目录不能包含项目或位于程序数据目录内")
+        return cfg
+
+
+def safe_name(name: str) -> str:
+    if not name or name.strip() in {".", "..", ""}:
+        raise Problem("文件名或路径含空段、点或上级目录")
+    clean = re.sub(r'[\x00-\x1f<>:"/\\|?*%]', "_", name).rstrip(" .")
+    if not clean or len(clean) > 200:
+        raise Problem("文件名过长或无效")
+    return "_" + clean if os.path.isreserved(clean) else clean
+
+
+def subdir(raw: str) -> str:
+    if not raw:
+        return ""
+    parts = raw.replace("\\", "/").split("/")
+    if any(safe_name(p) != p for p in parts):
+        raise Problem("保存位置只接受下载根目录下的相对路径，如 电视剧/第一季")
+    return "/".join(parts)
+
+
+def destination(root: Path, path: str) -> Path:
+    path = subdir(path)
+    base = root.resolve()
+    full = base / path
+    if not path or not full.resolve().is_relative_to(base) or full.resolve() != full:
+        raise Problem("路径越界或含目录链接")
+    return full
+
+
+class _Blob(ct.Structure):
+    _fields_ = [("size", ct.c_uint32), ("ptr", ct.c_void_p)]
+
+
+def _protect(data: bytes, encrypt: bool) -> bytes:
+    if os.name != "nt":
+        raise Problem("请在 Windows NAS 上运行，凭证使用 Windows DPAPI 保护")
+    buf = ct.create_string_buffer(data)
+    src = _Blob(len(data), ct.addressof(buf))
+    out = _Blob()
+    fn = ct.windll.crypt32.CryptProtectData if encrypt else ct.windll.crypt32.CryptUnprotectData
+    if not fn(ct.byref(src), None, None, None, None, 1, ct.byref(out)):
+        raise Problem("Windows 凭证保护失败，请检查是否由同一 NAS 用户启动")
+    try:
+        return ct.string_at(out.ptr, out.size)
+    finally:
+        ct.windll.kernel32.LocalFree(ct.c_void_p(out.ptr))
+
+
+def seal(value: str) -> str:
+    return base64.b64encode(_protect(value.encode(), True)).decode("ascii")
+
+
+def unseal(value: str) -> str:
+    return _protect(base64.b64decode(value), False).decode()
+
+
+@dataclass
+class Job:
+    path: str
+    size: int
+    owner: str
+    source: str  # encrypted share ID, passcode, parent and original fid
+    checksum: str = ""
+    id: str = field(default_factory=lambda: secrets.token_hex(12))
+    phase: str = "queued"
+    folder: str = ""
+    transfer: str = ""
+    saved: str = ""
+    gid: str = ""
+    error: str = ""
+    progress: int = 0
+    cleaned: bool = False
+    attempts: int = 0
+    cleanup: bool = True
+    root: str = ""
+    verified_stamp: str = ""
+    provider: str = "quark"
+    ranges: bool = True
+    copy_pending: bool = False
+    parts: list[dict] = field(default_factory=list)
+    unselected: list[str] = field(default_factory=list)
+
+    def targets(self):
+        return [p["path"] for p in self.parts] or [self.path]
+
+    def public(self):
+        return {k: getattr(self, k) for k in (
+            "id", "path", "size", "phase", "error", "progress", "cleaned", "cleanup", "gid",
+            "provider", "ranges"
+        )}
+
+
+class Store:
+    def __init__(self, folder: Path):
+        folder.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(folder / "queue.sqlite3")
+        self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS config (key TEXT PRIMARY KEY, value TEXT);
+            CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS queue_order (id TEXT PRIMARY KEY, position INTEGER NOT NULL);
+        """)
+
+    def close(self):
+        self.db.close()
+
+    def get(self, key, default=""):
+        row = self.db.execute("SELECT value FROM config WHERE key=?", (key,)).fetchone()
+        return unseal(row[0]) if row else default
+
+    def put(self, key, value):
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO config VALUES (?,?)", (key, seal(value)))
+
+    def secret(self, key):
+        value = self.get(key)
+        if not value:
+            value = secrets.token_urlsafe(32)
+            self.put(key, value)
+        return value
+
+    def jobs(self):
+        sql = """SELECT jobs.data FROM jobs LEFT JOIN queue_order USING(id)
+                 ORDER BY position IS NULL, position, jobs.rowid"""
+        return [Job(**json.loads(data)) for (data,) in self.db.execute(sql)]
+
+    def reorder(self, jobs):
+        with self.db:
+            self.db.executemany("INSERT OR REPLACE INTO queue_order VALUES (?,?)",
+                                [(j.id, i) for i, j in enumerate(jobs)])
+
+    def remove(self, jobs):
+        with self.db:
+            self.db.executemany("DELETE FROM queue_order WHERE id=?", [(j.id,) for j in jobs])
+            self.db.executemany("DELETE FROM jobs WHERE id=?", [(j.id,) for j in jobs])
+
+    def find(self, jid):
+        row = self.db.execute("SELECT data FROM jobs WHERE id=?", (jid,)).fetchone()
+        if not row:
+            raise Problem("任务不存在")
+        return Job(**json.loads(row[0]))
+
+    def save(self, *jobs: Job):
+        with self.db:
+            self.db.executemany(
+                "INSERT INTO jobs(id,data) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+                [(j.id, json.dumps(asdict(j), ensure_ascii=False)) for j in jobs],
+            )

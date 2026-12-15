@@ -1,0 +1,13 @@
+# 复制为 local.toml 后在 NAS 本机修改。变更下载根目录前先完成所有任务。
+root = 'downloads'
+# root = 'D:\Downloads\Portal Gun'
+# 大文件默认采用 GeZi 输出档上限，标准档可填 512。只对新建 Gopeed 任务生效。
+connections = 1024
+cleanup = true
+port = 19781
+go_port = 19782
+# 专用 Gopeed 进程的总出站上限，单位 KiB/s。0 表示不限制。
+p2p_upload_kib = 1024
+# BT 下载完成后的做种时间上限，单位秒。分享率为 0 时仅按时间停止。
+seed_seconds = 1
+seed_ratio = 0.0
