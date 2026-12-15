@@ -14,6 +14,7 @@ from portal_gun.relay import bounds
 from portal_gun.sources import Sources, classify
 from portal_gun.state import Problem
 from portal_gun.web import application
+from signin import sign_in
 from test_flow import fake_engine, Stream
 
 LINKS = {
@@ -220,8 +221,8 @@ async def test_all_sources_via_gopeed(tmp_path):
             while not server.started:
                 assert not process.done()
                 await asyncio.sleep(.1)
-            async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{e.cfg.port}", trust_env=False,
-                                         headers={"Authorization":"Bearer demo"}) as c:
+            async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{e.cfg.port}", trust_env=False) as c:
+                await sign_in(c, "demo")
                 for kind in ("uc","ali","xunlei","baidu"):
                     raw = ("session=" if kind in ("uc","baidu") else "Bearer ") + kind + "-only"
                     r = await c.post("/api/accounts/"+kind, json={"credential":raw})

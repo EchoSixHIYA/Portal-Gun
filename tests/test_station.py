@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import asynccontextmanager
 import time
 
 import httpx
@@ -7,16 +8,21 @@ import pytest
 from portal_gun.engine import Engine, file_stamp
 from portal_gun.state import Job, Store
 from portal_gun.web import application
+from signin import sign_in
 from test_flow import OWNER, fake_engine
 
 SHARE = {"link": "https://pan.quark.cn/s/ab12345678cd?pwd=1234", "folder": "精选"}
 
 
-def client(engine):
+@asynccontextmanager
+async def client(engine):
     app = application(engine.cfg, "local-test", engine)
-    app.state.engine = engine
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost",
-                             headers={"Authorization": "Bearer local-test"})
+    try:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost") as c:
+            await sign_in(c, "local-test")
+            yield c
+    finally:
+        app.state.site.db.close()
 
 
 @pytest.mark.asyncio

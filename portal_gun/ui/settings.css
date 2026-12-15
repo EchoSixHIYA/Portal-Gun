@@ -1,0 +1,87 @@
+#boot{text-align:center;margin:12vh auto;font-size:16px;color:var(--muted)}
+#gate{min-height:100vh;display:grid;place-items:center;padding:25px 0;background:radial-gradient(circle at 12% 10%,#dff4ff,transparent 45%),radial-gradient(circle at 92% 90%,#ffefda,transparent 35%)}
+.signin{width:min(440px,92vw);box-shadow:0 18px 55px #23499815}
+.signin img{display:block;width:100%;height:auto}
+.signin form{padding:22px 34px 0}
+.signin h1,#settings h1{font-size:24px;letter-spacing:.02em;color:#152640}
+.signin p,.settings-body p{color:#67758e;font-size:13px;line-height:1.75;margin-top:5px}
+.signin label,.settings-body label{display:block;font-weight:600;font-size:14px;margin:20px 0 8px}
+.signin input,.settings-body input:not([type=checkbox]){width:100%;border-radius:9px;border:1px solid #dbe2ed;padding:0 13px;height:44px;font-size:14px;outline:0}
+.signin input:focus,.settings-body input:not([type=checkbox]):focus{border-color:#75a6ff;box-shadow:0 0 0 3px #eaf1ff}
+.signin .primary{width:100%;height:45px;margin:24px 0 18px}
+.license-link{display:flex;width:fit-content;margin:0 auto 22px;color:var(--muted);font-size:12px}
+#open-settings{padding:9px 13px;background:#f2f6ff;border-radius:9px;color:#2b54c6;gap:6px}
+#open-settings:hover,#open-settings[aria-current=page]{background:#e4edff}
+#identity-badge{max-width:128px;overflow:hidden;text-overflow:ellipsis}
+.settings-heading{margin:30px auto 20px}
+.settings-layout{display:grid;grid-template-columns:235px minmax(0,1fr);gap:22px;align-items:start}
+.settings-layout aside{padding:14px}
+.identity,.setting-row,.connection-input,.personal-root{display:flex;align-items:center;gap:12px}
+.identity{padding:9px 8px 18px;border-bottom:1px solid var(--line);margin-bottom:12px}
+#initial,.drive-mark{display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:13px;color:var(--blue);background:#e8f0ff;font-weight:700;font-size:17px}
+#initial{background:linear-gradient(150deg,#4c91ff,#214bea);color:white;border-radius:50%}
+#who,.row-name{display:block;overflow-wrap:anywhere;font-size:15px}
+#settings small{display:block;color:var(--muted);margin-top:3px;font-size:12px}
+#sections{display:grid;gap:4px}
+#sections button,#logout{justify-content:start;padding:12px 14px;color:#5b6a86;gap:11px;border-radius:9px}
+#sections button:hover,#logout:hover{background:#f4f7fc}
+#sections button[aria-current=page]{font-weight:650;color:var(--blue);background:#edf3ff}
+#logout{width:100%;margin-top:14px;color:#bd4654}
+.settings-body{padding:30px 34px;min-height:410px}
+.settings-body h2{font-size:19px}
+.settings-body form{margin-top:22px}
+.personal-root{font:13px/1.6 Consolas,monospace;background:#f4f7fb;color:#4c5e78;border-radius:9px;padding:11px 14px;margin-bottom:9px;overflow-wrap:anywhere}
+.connection-input{max-width:320px;color:var(--muted);font-size:13px}
+.connection-input input{max-width:114px}
+.settings-body label.cleanup-label{display:flex;align-items:center;padding-top:20px;border-top:1px solid var(--line);cursor:pointer}
+#cleanup{appearance:none;position:relative;height:23px;width:42px;flex:none;background:#bcc8d9;border-radius:16px;transition:background .2s}
+#cleanup:checked{background:var(--blue)}
+#cleanup:before{content:"";position:absolute;background:white;left:3px;top:3px;border-radius:50%;height:17px;width:17px;transition:transform .2s}
+#cleanup:checked:before{transform:translateX(19px)}
+.settings-actions{margin-top:28px;display:flex;justify-content:flex-end}
+#member-list,#drive-list{margin-top:20px}
+.setting-row{padding:16px 0;border-top:1px solid var(--line)}
+.setting-row>:nth-child(2){margin-right:auto;min-width:0}
+.setting-row .good{color:#008861!important}
+.setting-row .danger{color:#bd4654}
+.drive-mark.uc{color:#d45e07;background:#fff0da}
+.drive-mark.ali{color:#6637cf;background:#efeaff}
+.drive-mark.xunlei{color:#0783a7;background:#dcf7ff}
+.drive-mark.baidu{color:#285ddf;background:#eaf1ff}
+#member-name:disabled{background:#f5f7fb}
+#member-dialog{max-height:92vh;overflow:auto}
+@media(max-width:900px){
+ .settings-layout{grid-template-columns:195px minmax(0,1fr);gap:16px}
+ .settings-body{padding:24px}
+ .brand{width:42%}
+ .header-tools{gap:11px}
+ #identity-badge{max-width:72px}
+}
+@media(max-width:760px){
+ .brand{width:58%}
+ #account-btn>#badge,#account-btn>.icon,#identity-badge{display:none}
+ #open-settings{padding:7px;font-size:12px}
+ #open-settings .icon{width:16px;height:16px}
+ .settings-heading{margin:18px auto 14px}
+ .settings-layout{display:block}
+ .settings-layout aside{display:grid;grid-template-columns:1fr auto;gap:12px;padding:14px;margin-bottom:14px}
+ .identity{border:0;margin:0;padding:0;min-width:0}
+ #who{font-size:14px}
+ #logout{grid-column:2;grid-row:1;margin:0;padding:6px;font-size:13px}
+ #sections{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px}
+ #sections button{padding:9px 5px;justify-content:center;font-size:12px;flex:1}
+ #sections button .icon{display:none}
+ .settings-body{min-height:0;padding:19px}
+ .settings-body h2{font-size:17px}
+ .settings-body .primary{padding:0 14px}
+ .signin form{padding:20px 23px 0}
+ .setting-row{gap:8px}
+ .drive-mark{width:32px;height:32px;border-radius:10px;font-size:14px}
+ .row-name{font-size:14px}
+ .setting-row .textbtn{font-size:12px}
+}
+@media(max-width:360px){
+ .brand{width:49%}
+ #sections{display:grid;grid-template-columns:1fr 1fr}
+ .setting-row .drive-mark{display:none}
+}

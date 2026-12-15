@@ -12,6 +12,7 @@ import uvicorn
 from portal_gun.engine import Engine
 from portal_gun.state import Settings
 from portal_gun.web import application
+from signin import sign_in
 from test_flow import free_port
 
 
@@ -30,8 +31,8 @@ async def test_arxiv_gopeed():
                 while not server.started:
                     assert not process.done()
                     await asyncio.sleep(.1)
-                async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{cfg.port}", trust_env=False,
-                                             headers={"Authorization": "Bearer http-demo"}, timeout=55) as c:
+                async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{cfg.port}", trust_env=False, timeout=55) as c:
+                    await sign_in(c, "http-demo")
                     body = {"link": "https://arxiv.org/abs/1810.05955v2", "folder": "论文"}
                     preview = (await c.post("/api/preview", json=body)).json()
                     assert preview.get("provider") == "http", preview

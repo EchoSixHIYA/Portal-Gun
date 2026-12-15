@@ -8,11 +8,12 @@ function showBrandText() {
 }
 banner.addEventListener("error", showBrandText);
 if (banner.complete && !banner.naturalWidth) showBrandText();
-if (location.hash) {
-  sessionStorage.setItem("console-key", location.hash.slice(1));
-  history.replaceState(null, "", location.pathname);
-}
-const token = sessionStorage.getItem("console-key") || "";
+let setupKey=location.hash.slice(1), csrf="";
+sessionStorage.removeItem("console-key");
+if (location.hash) history.replaceState(null,"",location.pathname);
+setTimeout(()=>{
+  if(!$("boot").hidden) $("boot").textContent="正在等待新版服务。若刚完成升级，请在 NAS 重启 Portal Gun 后刷新。";
+},4500);
 const labels = {queued:"等待下载", saving:"转存中", ready:"正在取链", creating:"提交中", resuming:"续传中",
   downloading:"下载中", seeding:"做种中", releasing:"整理文件", verifying:"校验中", done:"已完成", paused:"已暂停", skipped:"已跳过"};
 const names = {pause:"暂停",retry:"继续或重试",prioritize:"置顶",remove:"移除",skip:"跳过",restore:"恢复下载"};
@@ -54,13 +55,16 @@ function notify(text,error=false){
   toastTimer=setTimeout(()=>$("toast").hidden=true,error?7200:3200);
 }
 async function api(path,data,method="GET"){
-  const opts={headers:{Authorization:"Bearer "+token},cache:"no-store"};
+  const opts={headers:{"X-Portal-Session":csrf},cache:"no-store"};
   opts.method=method;
   if(data!==undefined){
     opts.method="POST";opts.headers["Content-Type"]="application/json";opts.body=JSON.stringify(data);
   }
   let res;
   try{res=await fetch("/api/"+path,opts);}catch{throw Error("无法连接 NAS，请检查下载服务或 SSH 隧道");}
+  if(res.status===401 && csrf) {
+    csrf="";location.replace("/");throw Error("登录已过期，请重新登录");
+  }
   const result=await res.json();
   if(!res.ok) throw Error(result.message||"请求失败，请刷新页面后重试");
   return result;
@@ -281,7 +285,7 @@ function upload(file){
   if(!file||!file.name.toLowerCase().endsWith(".torrent")||!file.size||file.size>4*1024*1024)
     return notify("请选择不超过 4 MiB 的 .torrent 文件",true);
   action(async()=>{
-    const res=await fetch("/api/torrent",{method:"POST",headers:{Authorization:"Bearer "+token,
+    const res=await fetch("/api/torrent",{method:"POST",headers:{"X-Portal-Session":csrf,
       "Content-Type":"application/x-bittorrent"},body:file});
     const result=await res.json();
     if(!res.ok) throw Error(result.message||"种子上传失败");
@@ -484,7 +488,7 @@ function showHold(){
   $("hold").replaceChildren(icon(model.held?"play":"pause"),model.held?"继续队列":"暂停队列");
 }
 async function copyLink(a){
-  try{await navigator.clipboard.writeText(a.href);notify("已复制临时链接，请在可连接此 NAS 的浏览器中使用");}
+  try{await navigator.clipboard.writeText(a.href);notify("已复制临时链接，仅限当前登录会话使用");}
   catch{prompt("复制另存为链接",a.href);}
 }
 function jobRow(j){
@@ -581,6 +585,7 @@ async function refresh(){
     model.root=data.root;model.jobs=data.jobs;model.ready=!!data.supports_selection;
     model.held=data.queue_paused;showHold();
     model.sources=data.sources;
+    if(!$("drives").hidden) showDrives();
     model.protocols=!!data.protocols;
     $("limits").hidden=!model.protocols||model.tab!=="queue";
     if(data.slots){
@@ -611,5 +616,5 @@ async function poll(){
   if(!busy&&!document.hidden) await refresh();
   setTimeout(poll,2500);
 }
-document.addEventListener("visibilitychange",()=>{if(!document.hidden&&!busy) refresh();});
-renderFiles();poll();
+document.addEventListener("visibilitychange",()=>{if(csrf&&!document.hidden&&!busy) refresh();});
+// settings.js starts polling only after the current account is known.

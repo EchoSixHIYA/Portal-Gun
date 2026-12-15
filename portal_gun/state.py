@@ -14,6 +14,7 @@ from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parent
 BASE = PACKAGE.parent
+USER_DIR = "pgusers"  # Reserved under the legacy administrator's download root.
 MAX_CONNECTIONS = 1024  # GeZi v2.4.5 output tier
 
 
@@ -33,6 +34,7 @@ class Settings:
     p2p_upload_kib: int = 1024
     seed_seconds: int = 1
     seed_ratio: float = 0.0
+    relay_limit: int | None = None  # Site-wide ceiling for a user who changes preferences at runtime.
 
     def connections_for(self, size: int) -> int:
         # GeZi's size tiers bound the useful work per file. Gopeed also splits dynamically.
@@ -85,8 +87,10 @@ def subdir(raw: str) -> str:
     return "/".join(parts)
 
 
-def destination(root: Path, path: str) -> Path:
+def destination(root: Path, path: str, *, private=False) -> Path:
     path = subdir(path)
+    if not private and path.split("/")[0].casefold() == USER_DIR:
+        raise Problem("此目录由站点保留，请更换目录")
     base = root.resolve()
     full = base / path
     if not path or not full.resolve().is_relative_to(base) or full.resolve() != full:

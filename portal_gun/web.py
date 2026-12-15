@@ -1,4 +1,4 @@
-"""Loopback control API. UI and API share a per-process authorization token."""
+"""Loopback web console, user-scoped APIs and signed download routes."""
 import hmac
 import secrets
 import time
@@ -12,7 +12,9 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import APP_NAME, hls
-from .engine import Engine, SLOTS, file_stamp, friendly
+from .auth import add_routes, authorize, error
+from .users import Site
+from .engine import SLOTS, file_stamp, friendly
 from .p2p import MAX_TORRENT
 from .state import PACKAGE, Problem, destination
 
@@ -33,7 +35,7 @@ class Share(BaseModel):
     model_config = ConfigDict(extra="forbid")
     link: str = Field(min_length=1, max_length=16384)
     code: str = Field(default="", max_length=16)
-    folder: str = Field(default="", max_length=500)
+    folder: str | None = Field(default=None, max_length=500)
 
 
 class Selection(Share):
@@ -49,33 +51,32 @@ class QueueControl(BaseModel):
 
 
 def application(cfg, token=None, engine=None):
-    key = token or secrets.token_urlsafe(32)
-    download_key = secrets.token_bytes(32)
+    site = Site(cfg, token or secrets.token_urlsafe(32), engine)
 
-    def signature(jid, expiry):
-        return hmac.digest(download_key, f"{jid}/{expiry}".encode(), "sha256").hex()
+    def signature(session, jid, expiry):
+        return hmac.digest(session.download_key, f"{jid}/{expiry}".encode(), "sha256").hex()
 
     @asynccontextmanager
     async def lifespan(app):
-        e = engine or Engine(cfg)
-        app.state.engine = e
         try:
-            await e.start()
+            await site.start()
             yield
         finally:
-            await e.close()
+            await site.close()
 
     app = FastAPI(title=APP_NAME, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.site = site
+    add_routes(app, site)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
-        if request.url.path.startswith("/api/"):
-            auth = request.headers.get("Authorization", "")
-            if not hmac.compare_digest(auth.encode(), ("Bearer " + key).encode()):
-                return JSONResponse({"message": "控制台授权过期，请使用本次启动时的完整链接"}, 401)
         try:
-            result = await call_next(request)
+            result = await authorize(site, request)
+            if result is None:
+                result = await call_next(request)
+        except Problem as exc:
+            result = error(str(exc), 400)
         except Exception as exc:
             result = JSONResponse({"message": friendly(exc)}, 500)
         result.headers.update({"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
@@ -91,6 +92,7 @@ def application(cfg, token=None, engine=None):
     async def problem(request, exc):
         return JSONResponse({"message": str(exc)}, 400)
 
+    @app.get("/settings")
     @app.get("/")
     async def index():
         return FileResponse(STATIC / "index.html")
@@ -107,9 +109,23 @@ def application(cfg, token=None, engine=None):
     async def banner():
         return FileResponse(STATIC / "banner.png", media_type="image/png")
 
+    @app.get("/settings.js")
+    async def settings_script():
+        return FileResponse(STATIC / "settings.js", media_type="text/javascript")
+
+    @app.get("/settings.css")
+    async def settings_css():
+        return FileResponse(STATIC / "settings.css", media_type="text/css")
+
+    @app.get("/license")
+    async def license_text():
+        return FileResponse(PACKAGE.parent / "LICENSE", media_type="text/plain")
+
     @app.get("/api/status")
-    async def status():
-        e = app.state.engine
+    async def status(request: Request):
+        e = request.state.engine
+        cfg = e.cfg
+        session = request.state.session
         owner = e.store.get("owner")
         jobs = []
         expiry = int(time.time()) // 60 * 60 + LINK_LIFETIME
@@ -119,13 +135,13 @@ def application(cfg, token=None, engine=None):
                 if len(job.parts) > 1:
                     row["downloads"] = [
                         {"path": part["path"], "size": part["size"],
-                         "url": f"/download/{job.id}/{expiry}/{signature(job.id + '/' + str(i), expiry)}/{i}"}
+                         "url": f"/download/{job.id}/{expiry}/{signature(session, job.id + '/' + str(i), expiry)}/{i}"}
                         for i, part in enumerate(job.parts)]
                 else:
-                    row["download"] = f"/download/{job.id}/{expiry}/{signature(job.id, expiry)}"
+                    row["download"] = f"/download/{job.id}/{expiry}/{signature(session, job.id, expiry)}"
                 row["expires"] = expiry
             jobs.append(row)
-        return {"account": owner[:8], "root": str(cfg.root), "cleanup": cfg.cleanup,
+        return {"account": owner[:8], "root": site.display_root(request.state.user, cfg), "cleanup": cfg.cleanup,
                 "sources": e.sources.status(),
                 "cloud_folder": e.store.get("name:" + owner) if owner else "",
                 "warning": e.warning or e.go.notice, "jobs": jobs, "supports_selection": True,
@@ -138,14 +154,17 @@ def application(cfg, token=None, engine=None):
     async def download(request: Request, jid: str, expiry: int, proof: str, index: int = -1):
         # A browser navigation cannot set Authorization. Grant access to one completed file only.
         subject = jid if index == -1 else f"{jid}/{index}"
-        if not hmac.compare_digest(proof.encode(), signature(subject, expiry).encode()):
+        session = site.session(request)
+        if not session or not hmac.compare_digest(proof.encode(), signature(session, subject, expiry).encode()):
             return PlainTextResponse("下载链接无效，请返回下载站重新获取", 404)
         if expiry <= time.time():
             return PlainTextResponse("下载链接已过期，请返回下载站重新获取", 410)
         if "," in request.headers.get("range", ""):
             return PlainTextResponse("请使用单个下载区间", 416)
         try:
-            job = app.state.engine.store.find(jid)
+            e = await site.worker(site.account(session.user))
+            cfg = e.cfg
+            job = e.store.find(jid)
             if job.phase != "done" or job.root != str(cfg.root):
                 raise Problem("任务不可下载")
             if 0 <= index < len(job.parts):
@@ -171,62 +190,71 @@ def application(cfg, token=None, engine=None):
             if len(blob) + len(block) > MAX_TORRENT:
                 raise Problem("种子文件不能超过 4 MiB")
             blob.extend(block)
-        return {"link": await app.state.engine.peers.upload(bytes(blob))}
+        return {"link": await request.state.engine.peers.upload(bytes(blob))}
 
     @app.api_route("/stream/{jid}/{proof}/{part}", methods=["GET", "HEAD"])
     async def stream(request: Request, jid: str, proof: str, part: str):
-        return await hls.serve(app.state.engine, request, jid, proof, part)
+        e = site.signed_worker(jid, proof)
+        if e is None:
+            return PlainTextResponse("无效链接", 404)
+        return await hls.serve(e, request, jid, proof, part)
 
     @app.post("/api/account")
-    async def login(data: Login):
-        return await app.state.engine.bind(data.cookie.get_secret_value())
+    async def login(request: Request, data: Login):
+        return await request.state.engine.bind(data.cookie.get_secret_value())
 
     @app.post("/api/accounts/{kind}")
-    async def account(kind: str, data: DriveLogin):
-        return await app.state.engine.configure_source(kind, data.credential.get_secret_value(), data.transfer)
+    async def account(request: Request, kind: str, data: DriveLogin):
+        return await request.state.engine.configure_source(kind, data.credential.get_secret_value(), data.transfer)
 
     @app.delete("/api/accounts/{kind}")
-    async def remove_account(kind: str):
-        return await app.state.engine.configure_source(kind)
+    async def remove_account(request: Request, kind: str):
+        return await request.state.engine.configure_source(kind)
 
     @app.post("/api/unbind")
-    async def unbind():
-        return await app.state.engine.unbind()
+    async def unbind(request: Request):
+        return await request.state.engine.unbind()
 
     @app.post("/api/check")
-    async def check():
-        e = app.state.engine
+    async def check(request: Request):
+        e = request.state.engine
         async with e.control:
             owner = await e.validate()
             return {"account": owner[:8], "free": await e.quark.space()}
 
+    def folder(request, data):
+        return request.state.user["folder"] if data.folder is None else data.folder
+
     @app.post("/api/preview")
-    async def preview(data: Share):
-        return await app.state.engine.submit(data.link, data.code, data.folder, True)
+    async def preview(request: Request, data: Share):
+        return await request.state.engine.submit(data.link, data.code, folder(request, data), True)
 
     @app.post("/api/jobs")
-    async def submit(data: Share):
-        return await app.state.engine.submit(data.link, data.code, data.folder)
+    async def submit(request: Request, data: Share):
+        return await request.state.engine.submit(data.link, data.code, folder(request, data))
 
     @app.post("/api/jobs/selected")
-    async def selected(data: Selection):
-        return await app.state.engine.submit(data.link, data.code, data.folder, selected=data.selected)
+    async def selected(request: Request, data: Selection):
+        return await request.state.engine.submit(data.link, data.code, folder(request, data), selected=data.selected)
 
     @app.post("/api/queue/{action}")
-    async def queue(action: str, data: Batch):
-        rows = await app.state.engine.manage(data.ids, action)
+    async def queue(request: Request, action: str, data: Batch):
+        rows = await request.state.engine.manage(data.ids, action)
         return {"count": len(rows)}
 
     @app.post("/api/queue-control")
-    async def queue_control(data: QueueControl):
-        return await app.state.engine.hold_queue(data.paused)
+    async def queue_control(request: Request, data: QueueControl):
+        return await request.state.engine.hold_queue(data.paused)
 
     @app.post("/api/jobs/{jid}/{action}")
-    async def control(jid: str, action: str):
-        return await app.state.engine.command(jid, action)
+    async def control(request: Request, jid: str, action: str):
+        return await request.state.engine.command(jid, action)
 
     @app.api_route("/content/{jid}/{signature}", methods=["GET", "HEAD"])
     async def relay(request: Request, jid: str, signature: str):
-        return await app.state.engine.relay.serve(request, jid, signature)
+        e = site.signed_worker(jid, signature)
+        if e is None:
+            return PlainTextResponse("无效链接", 404)
+        return await e.relay.serve(request, jid, signature)
 
     return app

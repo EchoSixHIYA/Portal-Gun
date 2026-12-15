@@ -17,6 +17,7 @@ from portal_gun.public_http import WebFiles
 from portal_gun.sources import classify
 from portal_gun.state import Job, Problem, Settings
 from portal_gun.web import application
+from signin import sign_in
 from test_flow import free_port, Stream
 
 ED = "ed2k://|file|Sample%20File.iso|42|0123456789ABCDEF0123456789ABCDEF|/"
@@ -68,8 +69,8 @@ async def station(tmp_path):
             while not server.started:
                 assert not process.done()
                 await asyncio.sleep(.1)
-            async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{cfg.port}", trust_env=False, timeout=20,
-                                         headers={"Authorization":"Bearer test"}) as c:
+            async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{cfg.port}", trust_env=False, timeout=20) as c:
+                await sign_in(c, "test")
                 yield e, c
     finally:
         server.should_exit = True

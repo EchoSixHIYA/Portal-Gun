@@ -13,6 +13,7 @@ from portal_gun.quark import Quark
 from portal_gun.relay import bounds
 from portal_gun.state import Settings
 from portal_gun.web import application
+from signin import sign_in
 
 COOKIE = "__uid=tester; __puus=synthetic-session"
 OWNER = hashlib.sha256(b"tester").hexdigest()
@@ -141,7 +142,7 @@ async def test_gopeed_download(tmp_path):
             assert banner.content.startswith(b"\x89PNG\r\n\x1a\n")
             for path in ("/style.css", "/app.js"):
                 assert (await c.get(path)).status_code == 200
-            c.headers["Authorization"] = "Bearer test-key"
+            await sign_in(c, "test-key")
             bad = await c.post("/api/account", json={"cookie": "synthetic-unused-value"})
             assert bad.status_code == 400 and "synthetic-unused-value" not in bad.text
             body = {"link": "https://pan.quark.cn/s/ab12345678cd?pwd=1234", "folder": "电视剧"}
@@ -168,6 +169,8 @@ async def test_gopeed_download(tmp_path):
             async with httpx.AsyncClient(base_url=str(c.base_url), trust_env=False) as browser:
                 url = jobs[0]["download"]
                 assert "test-key" not in url and "quark.cn" not in url
+                assert (await browser.get(url)).status_code == 404
+                browser.cookies.update(c.cookies)
                 result = await browser.get(url)
                 assert result.status_code == 200 and result.content == DATA
                 assert "attachment" in result.headers["content-disposition"]

@@ -6,7 +6,9 @@
   <meta name="color-scheme" content="light">
   <title>Portal Gun · NAS 聚合下载站</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/settings.css">
   <script defer src="/app.js"></script>
+  <script defer src="/settings.js"></script>
 </head>
 <body>
 <svg class="sprites" aria-hidden="true"><defs>
@@ -39,18 +41,112 @@
   <symbol id="i-info" viewBox="0 0 24 24"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 11v5m0-9v.5"/></symbol>
   <symbol id="i-server" viewBox="0 0 24 24"><path d="M3 4h18v7H3Zm0 9h18v7H3ZM6 7.5h.5m-.5 9h.5"/></symbol>
   <symbol id="i-paste" viewBox="0 0 24 24"><path d="M9 5H6a2 2 0 0 0-2 2v13a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V7a2 2 0 0 0-2-2h-3M9 3h6v4H9zM8 12h8m-8 4h5"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18H6a4.5 4.5 0 0 1-.3-9A6.6 6.6 0 0 1 18.4 8a5 5 0 0 1-.4 10h-1M12 11v10m-4-4 4 4 4-4"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h6m4 0h6M4 17h10m4 0h2"/><circle cx="12" cy="7" r="2.5"/><circle cx="16" cy="17" r="2.5"/></symbol>
 </defs></svg>
-<header><div class="wrap line">
+<div id="boot" class="wrap" role="status">正在连接 Portal Gun…</div>
+<main id="gate" hidden>
+  <div class="signin panel">
+    <img src="/banner.png" width="2172" height="724" alt="Portal Gun">
+    <form id="signin">
+      <h1 id="signin-title">登录下载站</h1>
+      <p id="signin-help">使用站点账号登录，管理你的网盘和下载队列。</p>
+      <label for="signin-name">用户名</label>
+      <input id="signin-name" autocomplete="username" required minlength="2" maxlength="32" placeholder="输入站点用户名">
+      <label for="signin-password">密码</label>
+      <input id="signin-password" type="password" autocomplete="current-password" required maxlength="256" placeholder="输入站点密码">
+      <div id="confirm-field" hidden>
+        <label for="signin-confirm">确认密码</label>
+        <input id="signin-confirm" type="password" autocomplete="new-password" maxlength="256" placeholder="再次输入密码">
+      </div>
+      <div id="signin-error" role="alert" class="feedback"></div>
+      <button class="primary" id="signin-submit">登录</button>
+    </form>
+    <a class="license-link" href="/license" target="_blank" rel="noopener">Portal Gun · AGPL-3.0</a>
+  </div>
+</main>
+<header id="topbar" hidden><div class="wrap line">
   <div class="brand">
     <img id="banner" src="/banner.png" width="2172" height="724" alt="Portal Gun">
     <span hidden>Portal Gun</span>
   </div>
   <div class="line header-tools">
     <span id="network"><i></i><span>连接中</span></span>
-    <button id="account-btn" aria-haspopup="dialog"><span class="avatar"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg></span><span id="badge">网盘账号</span><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></button>
+    <button id="account-btn" aria-label="网盘账号" aria-haspopup="dialog"><span class="avatar"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg></span><span id="badge">网盘账号</span><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></button>
+    <a id="open-settings" href="/settings" title="个人设置"><svg class="icon" aria-hidden="true"><use href="#i-settings"/></svg><span id="identity-badge"></span>设置</a>
   </div>
 </div></header>
-<main class="wrap">
+<main id="settings" class="wrap" hidden>
+  <div class="line settings-heading">
+    <h1>设置</h1>
+    <a href="/" class="textbtn" id="home-link">返回下载站 <svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></a>
+  </div>
+  <div class="settings-layout">
+    <aside class="panel">
+      <div class="identity">
+        <span id="initial" aria-hidden="true"></span>
+        <div><strong id="who"></strong><small id="role"></small></div>
+      </div>
+      <nav id="sections" aria-label="设置分类">
+        <button data-view="prefs"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>下载偏好</button>
+        <button data-view="drives"><svg class="icon" aria-hidden="true"><use href="#i-cloud"/></svg>网盘凭据</button>
+        <button data-view="security"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>登录与安全</button>
+        <button data-view="members" id="members-tab" hidden><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg>用户管理</button>
+      </nav>
+      <button id="logout">退出登录</button>
+    </aside>
+    <div class="panel settings-body">
+      <section id="prefs">
+        <h2>下载偏好</h2>
+        <p>这里的设置只影响你的新任务。</p>
+        <form id="preferences">
+          <label for="default-folder">默认保存目录</label>
+          <div class="personal-root"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span id="profile-root"></span></div>
+          <input id="default-folder" placeholder="例如 电影/纪录片，留空使用个人根目录" maxlength="500">
+          <p>填写相对子目录。新建下载时仍可临时更改。</p>
+          <label for="connections">单文件连接上限</label>
+          <div class="connection-input"><input id="connections" type="number" min="1" step="1" required><span id="max-connections"></span></div>
+          <p>实际连接数还会根据文件大小、来源和服务器响应调整。</p>
+          <label class="line cleanup-label" for="cleanup">校验后清理夸克转存副本<input type="checkbox" id="cleanup" role="switch"></label>
+          <p>只将本次任务创建且校验通过的副本移入夸克回收站。</p>
+          <div class="settings-actions"><button class="primary" id="save-settings">保存设置</button></div>
+        </form>
+      </section>
+      <section id="drives" hidden>
+        <h2>网盘凭据</h2><p>仅用于你的下载。保存后不显示 Cookie 或令牌原文。</p>
+        <div id="drive-list"></div>
+      </section>
+      <section id="security" hidden>
+        <h2>登录与安全</h2><p>修改密码将退出你在其他浏览器上的会话。</p>
+        <form id="change-password">
+          <label for="current-password">当前密码</label><input type="password" id="current-password" required autocomplete="current-password" maxlength="256">
+          <label for="next-password">新密码</label><input type="password" id="next-password" required minlength="12" maxlength="256" autocomplete="new-password" placeholder="至少 12 个字符">
+          <label for="repeat-password">确认新密码</label><input type="password" id="repeat-password" required minlength="12" maxlength="256" autocomplete="new-password">
+          <div class="settings-actions"><button class="primary" id="save-password">更新密码</button></div>
+        </form>
+      </section>
+      <section id="members" hidden>
+        <div class="line"><h2>用户管理</h2><button class="primary" id="add-user">添加用户</button></div>
+        <p>新用户有独立目录、凭据和队列。停用会立即注销用户，已提交的任务继续处理。</p>
+        <div id="member-list"></div>
+      </section>
+      <div class="feedback" id="settings-error" role="alert"></div>
+    </div>
+  </div>
+  <footer class="line"><a href="/license" target="_blank" rel="noopener">Portal Gun · AGPL-3.0</a><a href="https://github.com/EchoSixHIYA/Portal-Gun" target="_blank" rel="noopener noreferrer">项目仓库</a></footer>
+</main>
+<dialog id="member-dialog" aria-labelledby="member-title">
+  <div class="line"><h2 id="member-title">添加用户</h2><button class="iconbtn close" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+  <form id="member-form">
+    <label for="member-name">用户名</label><input id="member-name" minlength="2" maxlength="32" required autocomplete="off" placeholder="2–32 个字符，可使用中文">
+    <label for="member-password">新密码</label><input id="member-password" type="password" minlength="12" maxlength="256" required autocomplete="new-password" placeholder="至少 12 个字符">
+    <p>请私下交给用户，并提醒对方登录后修改密码。</p>
+    <div class="dialog-actions line"><button class="primary" id="save-member">创建用户</button></div>
+  </form>
+  <div role="alert" class="feedback"></div>
+</dialog>
+<main class="wrap" id="station" hidden>
   <section class="hero" id="drop">
     <svg class="art" aria-hidden="true" viewBox="0 0 420 236" fill="none">
  <defs>

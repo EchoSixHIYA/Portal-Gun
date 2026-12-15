@@ -78,7 +78,7 @@ class Relay:
         self.store, self.cfg, self.quark = store, cfg, quark
         self.sources = None
         self.secret = store.secret("relay_key").encode()
-        self.http = httpx.AsyncClient(transport=transport or DownloadTransport(cfg.connections),
+        self.http = httpx.AsyncClient(transport=transport or DownloadTransport(cfg.relay_limit or cfg.connections),
                                      timeout=httpx.Timeout(45, connect=8), trust_env=False)
         self.locks = {}
         self.cache = {}
