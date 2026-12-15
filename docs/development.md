@@ -39,6 +39,7 @@ finally { Remove-Item Env:QUARK_TEST_4G }
 | POST | `/api/auth/logout` | 注销当前会话 |
 | POST | `/api/auth/password` | 提供 `current` 和新 `password`，更新当前会话并撤销旧会话 |
 | POST | `/api/settings` | 保存 `folder`、`connections`、`cleanup` |
+| POST | `/api/settings/folder` | 检查本次保存的相对子目录 `folder` 并返回规范化路径，不修改偏好或创建目录 |
 | GET / POST | `/api/users` | 管理员查看账号或通过 `name` 和 `password` 新建用户 |
 | POST | `/api/users/{name}` | 管理员通过 `active` 启停普通用户，或用 `password` 重置其密码 |
 | GET | `/api/status` | 查看夸克匿名标识、sources 中各网盘的凭证及转存开关状态、下载根目录和文件队列 |

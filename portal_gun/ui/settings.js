@@ -87,6 +87,7 @@ function route() {
   $("open-settings").setAttribute("aria-current",open?"page":"false");
   document.title = open ? "设置 · Portal Gun" : "Portal Gun · NAS 聚合下载站";
   if (open) selectSection("prefs");
+  else $("change-password").reset();
   window.scrollTo(0,0);
 }
 for (const id of ["open-settings","home-link"]) $(id).onclick = event => {
@@ -100,7 +101,7 @@ window.addEventListener("popstate",()=>{ if (profile) route(); });
 window.addEventListener("pageshow",e=>{ if(e.persisted) location.reload(); });
 
 async function selectSection(view) {
-  $("settings-error").textContent = "";
+  if(model.ready)$("settings-error").textContent = "";
   for (const item of $("sections").querySelectorAll("button")) {
     const current = item.dataset.view === view;
     $(item.dataset.view).hidden = !current;
@@ -142,11 +143,11 @@ function showDrives() {
 $("preferences").onsubmit=event=>{
   event.preventDefault();
   action(async()=>{
+    const previous=profile.folder;
     profile=await api("settings",{folder:$("default-folder").value.trim(),
       connections:Number($("connections").value),cleanup:$("cleanup").checked});
-    $("default-folder").value=model.folder=profile.folder;
-    updatePath();
-    if (model.share) $("preview-warning").hidden=true;
+    $("default-folder").value=profile.folder;
+    if(previous!==profile.folder)useFolder(profile.folder);
     notify("下载偏好已保存");
   },$("save-settings"),"保存中…");
 };

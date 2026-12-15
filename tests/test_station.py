@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from portal_gun.engine import Engine, file_stamp
-from portal_gun.state import Job, Store
+from portal_gun.state import Job, Problem, Store
 from portal_gun.web import application
 from signin import sign_in
 from test_flow import OWNER, fake_engine
@@ -83,6 +83,64 @@ async def test_bulk_and_persistent_order(tmp_path):
                 db.close()
             assert not cloud.deleted
     finally:
+        await e.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("command", "before", "after"), [
+    ("pause", "downloading", "paused"), ("skip", "paused", "skipped"),
+])
+async def test_bulk_keeps_confirmed_changes_on_partial_failure(tmp_path, monkeypatch, command, before, after):
+    e, _ = await fake_engine(tmp_path)
+    try:
+        jobs = [Job(name, 1, OWNER, "", phase=before, gid=name) for name in ("one", "two", "three")]
+        e.store.save(*jobs)
+
+        async def task(gid):
+            return {"status": "running"}
+
+        async def pause(gid, action):
+            assert action == "pause"
+            if gid == "two":
+                raise Problem("下载器暂停失败")
+
+        monkeypatch.setattr(e.go, "task", task)
+        monkeypatch.setattr(e.go, "action", pause)
+        with pytest.raises(Problem, match="暂停失败"):
+            await e.manage([j.id for j in jobs], command)
+        assert [j.phase for j in e.store.jobs()] == [after, before, before]
+    finally:
+        await e.close()
+
+
+@pytest.mark.asyncio
+async def test_quark_scan_allows_queue_controls_but_keeps_account_stable(tmp_path, monkeypatch):
+    e, _ = await fake_engine(tmp_path)
+    entered, release = asyncio.Event(), asyncio.Event()
+    original = e.quark.scan
+
+    async def slow_scan(*args):
+        entered.set()
+        await release.wait()
+        return await original(*args)
+
+    monkeypatch.setattr(e.quark, "scan", slow_scan)
+    job = Job("sample", 42, "source:http", "", provider="http")
+    e.store.save(job)
+    scan = asyncio.create_task(e.submit(SHARE["link"], "", "", preview=True))
+    try:
+        await asyncio.wait_for(entered.wait(), 3)
+        await asyncio.wait_for(e.command(job.id, "pause"), 2)
+        assert e.store.find(job.id).phase == "paused"
+        unbind = asyncio.create_task(e.unbind())
+        await asyncio.sleep(0)
+        assert not unbind.done()
+        release.set()
+        assert len((await scan)["files"]) == 2
+        assert (await unbind)["removed"]
+    finally:
+        release.set()
+        await asyncio.gather(scan, return_exceptions=True)
         await e.close()
 
 

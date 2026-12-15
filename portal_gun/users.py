@@ -13,7 +13,7 @@ from collections import deque
 from dataclasses import dataclass, replace
 
 from .engine import Engine, FINAL
-from .state import Problem, Store, destination, subdir, USER_DIR
+from .state import Problem, Store, destination, download_folder, USER_DIR
 
 LIFETIME = 12 * 3600
 ITERATIONS = 600_000
@@ -206,12 +206,7 @@ class Site:
             self.revoke(name)
 
     def preferences(self, row, folder, cleanup, connections):
-        folder = subdir(folder.strip())
-        cfg = self.settings(row)
-        if folder:
-            path = destination(cfg.root, folder)
-            if folder.split("/")[0].lower() == ".nas-incomplete" or (path.exists() and not path.is_dir()):
-                raise Problem("请选择可用的下载子目录")
+        folder = download_folder(self.workspace(row)[0], folder)
         if not 1 <= connections <= self.cfg.connections:
             raise Problem("连接数超出站点允许的范围")
         with self.db:

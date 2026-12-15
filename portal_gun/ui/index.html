@@ -189,7 +189,9 @@
         <button type="button" id="paste" class="iconbtn" title="粘贴分享链接" aria-label="粘贴分享链接"><svg class="icon" aria-hidden="true"><use href="#i-paste"/></svg></button></div>
         <input id="code" aria-label="提取码" placeholder="提取码（选填）" maxlength="16">
         <button id="resolve" class="primary"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg><span>解析链接</span></button>
+        <button id="cancel-preview" type="button" class="primary" hidden><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>取消等待</button>
       </form>
+      <div id="preview-status" role="status"></div>
       <div class="entry-actions">
         <button class="savepath" id="path-btn" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span>保存到</span><b id="root">NAS 下载目录</b><svg class="icon" aria-hidden="true"><use href="#i-edit"/></svg></button>
         <div class="entry-tools">
@@ -223,7 +225,7 @@
       <div id="preview-warning" class="hint" hidden></div>
       <div id="file-list" class="list"></div>
       <div class="bottom line">
-        <div class="selection">已选 <strong id="n-files">0</strong> 个文件 <span class="divider">/</span> <b id="total">0 B</b></div>
+        <div class="selection">已选 <strong id="n-files">0</strong> 个文件 <span class="divider">/</span> <b id="total">0 B</b><button type="button" id="hidden-picks" class="textbtn" hidden></button></div>
         <button class="primary" id="download" disabled><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>下载到 NAS</button>
       </div>
     </div>
@@ -283,8 +285,8 @@
   <form id="folder-form">
     <label for="folder">子目录（选填）</label>
     <input id="folder" maxlength="500" placeholder="例如 影视/第一季">
-    <p>保留分享内的文件夹结构。留空将保存到下载根目录。</p>
-    <button class="primary">确认位置</button>
+    <p>本页临时使用，留空保存到个人根目录。长期使用的目录可在设置中修改。</p>
+    <div class="line dialog-actions"><button type="button" class="textbtn" id="default-path">恢复默认目录</button><button id="confirm-path" class="primary">确认位置</button></div>
   </form>
   <div role="status" class="feedback"></div>
 </dialog>
@@ -292,6 +294,7 @@
   <div class="line"><h2>任务详情</h2><button class="iconbtn close" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button></div>
   <h3 id="job-name"></h3><p id="job-path"></p><p id="job-details"></p><div class="err" id="job-error"></div>
   <div id="part-list"></div>
+  <div class="feedback" role="status"></div>
 </dialog>
 <div id="toast" role="status" hidden></div>
 </body>

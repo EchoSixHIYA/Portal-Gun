@@ -15,6 +15,7 @@ from pathlib import Path
 PACKAGE = Path(__file__).resolve().parent
 BASE = PACKAGE.parent
 USER_DIR = "pgusers"  # Reserved under the legacy administrator's download root.
+STAGING = ".nas-incomplete"
 MAX_CONNECTIONS = 1024  # GeZi v2.4.5 output tier
 
 
@@ -96,6 +97,21 @@ def destination(root: Path, path: str, *, private=False) -> Path:
     if not path or not full.resolve().is_relative_to(base) or full.resolve() != full:
         raise Problem("路径越界或含目录链接")
     return full
+
+
+def download_folder(root: Path, raw: str) -> str:
+    """Validate an optional personal subdirectory without creating it."""
+    folder = subdir(raw.strip())
+    if not folder:
+        return ""
+    if folder.split("/")[0].casefold() == STAGING:
+        raise Problem("这是下载器的临时目录，请选择其他目录")
+    target = destination(root, folder)
+    for _ in folder.split("/"):
+        if target.exists() and not target.is_dir():
+            raise Problem("保存路径中已有同名文件，请更换目录")
+        target = target.parent
+    return folder
 
 
 class _Blob(ct.Structure):

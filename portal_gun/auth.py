@@ -5,7 +5,7 @@ from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool, StrictInt
 
-from .state import Problem
+from .state import Problem, download_folder
 from .users import username
 
 
@@ -32,8 +32,11 @@ class MemberChange(Form):
     password: SecretStr | None = Field(default=None, max_length=256)
 
 
-class Preferences(Form):
+class Folder(Form):
     folder: str = Field(max_length=500)
+
+
+class Preferences(Folder):
     connections: StrictInt
     cleanup: StrictBool
 
@@ -62,7 +65,7 @@ async def authorize(site, request):
     if path == "/api/users" or path.startswith("/api/users/"):
         if not row["admin"]:
             return error("仅管理员可以管理用户", 403)
-    elif not path.startswith("/api/auth/") and path != "/api/settings":
+    elif not path.startswith("/api/auth/") and path not in {"/api/settings", "/api/settings/folder"}:
         request.state.engine = await site.worker(row)
     return None
 
@@ -93,6 +96,11 @@ def add_routes(app, site):
         row = await site.verify(request.state.session.user, data.current.get_secret_value())
         await site.update_user(row["name"], password=data.password.get_secret_value())
         return site.issue(row, response)
+
+    @app.post("/api/settings/folder")
+    async def check_folder(request: Request, data: Folder):
+        root, _ = site.workspace(request.state.user)
+        return {"folder": download_folder(root, data.folder)}
 
     @app.post("/api/settings")
     async def settings(request: Request, data: Preferences):

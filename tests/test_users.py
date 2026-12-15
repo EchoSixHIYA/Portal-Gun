@@ -60,6 +60,26 @@ async def test_bootstrap_and_access_control(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_temporary_folder_does_not_change_preferences_or_create_directories(tmp_path):
+    cfg = config(tmp_path)
+    cfg.root.mkdir()
+    (cfg.root / "taken").write_text("keep", encoding="utf8")
+    app = application(cfg, "setup")
+    async with app.router.lifespan_context(app), client(app) as c:
+        await sign_in(c, "setup")
+        prefs = {"folder": "default", "connections": 4, "cleanup": False}
+        assert (await c.post("/api/settings", json=prefs)).status_code == 200
+        for path in ["taken/sub", "taken", "../escape", "pgusers/a", ".NAS-incomplete/temp", "NUL"]:
+            assert (await c.post("/api/settings/folder", json={"folder": path})).status_code == 400
+            assert (await c.post("/api/settings", json={**prefs, "folder": path})).status_code == 400
+        check = await c.post("/api/settings/folder", json={"folder": r" 本周\测试 "})
+        assert check.json() == {"folder": "本周/测试"}
+        assert (await c.get("/api/auth/session")).json()["user"]["folder"] == "default"
+        assert not (cfg.root / "本周").exists()
+        assert not app.state.site.workers
+
+
+@pytest.mark.asyncio
 async def test_profiles_persist_and_authentication_expires(tmp_path):
     cfg = config(tmp_path)
     app = application(cfg, "once")

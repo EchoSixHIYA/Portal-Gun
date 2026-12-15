@@ -4,10 +4,9 @@ import os
 from pathlib import Path
 
 from .p2p import PEERS, manifest, verified_selection
-from .state import Problem, destination
+from .state import STAGING, Problem, destination
 
 NATIVE = PEERS | {"hls"}
-STAGING = ".nas-incomplete"
 
 
 def stage_for(root, job):

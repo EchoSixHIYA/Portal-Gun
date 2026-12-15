@@ -51,8 +51,8 @@ h1{font-weight:700;letter-spacing:.025em;font-size:27px;margin-bottom:6px}
 .primary{background:var(--blue);border-radius:9px;padding:0 20px;min-height:41px;color:white;font-weight:600;gap:8px}
 .primary:hover:not(:disabled){background:#1649df;box-shadow:0 4px 14px #184be124}
 .primary:disabled{opacity:1;background:#a7bdf8}
-#resolve{height:46px;font-size:15px;min-width:128px}
-#resolve .icon{width:20px;height:20px;stroke-width:2.1}
+#resolve,#cancel-preview{height:46px;font-size:15px;min-width:128px}
+#resolve .icon,#cancel-preview .icon{width:20px;height:20px;stroke-width:2.1}
 .savepath{margin-top:17px;gap:9px;max-width:100%;font-size:13px;color:#ecf4ff}
 .savepath b{font-weight:500;min-width:0;text-overflow:ellipsis;overflow:hidden}
 .savepath:hover b{text-decoration:underline}
@@ -150,14 +150,28 @@ dialog label{color:#243553;font-weight:600}
 dialog input{width:100%;height:45px;font-size:14px}
 .dialog-actions{margin-top:22px;font-size:13px}
 dialog .primary{margin-left:auto;font-size:14px}
-#folder-form button{width:100%;margin-top:15px}
+#location{max-height:90vh;overflow:auto}
+#preview-status:not(:empty){margin-top:10px;font-size:13px}
+#code:disabled{background:#f5f7fc;color:#8e99ad}
+#hidden-picks{font-size:12px;white-space:normal;text-align:left}
+#files .selection{min-width:0;flex-wrap:wrap}
+#download{flex-shrink:0}
+#details .part>.iconbtn{flex:none}
+#details .feedback.good{color:#008861}
+#details .feedback{position:sticky;bottom:-1px;background:white}
+#details .feedback:not(:empty){padding:8px 0}
+#details .part>span{overflow-wrap:anywhere;white-space:normal;font-size:13px}
+#details .part .textbtn{flex:none}
+#job-error{overflow-wrap:anywhere}
+#preview-warning{white-space:pre-line;max-height:150px;overflow:auto}
+#warning .textbtn{margin-left:8px}
 .feedback{font-size:13px;color:#bd4330;overflow-wrap:anywhere}
 .feedback:not(:empty){margin-top:12px}
 #toast{position:fixed;z-index:10;bottom:34px;left:50%;transform:translateX(-50%);padding:13px 22px;border-radius:12px;background:#172744;color:#fff;box-shadow:0 10px 36px #13223e26;width:max-content;max-width:92vw;overflow-wrap:anywhere}
 #toast.err{background:#a7362c}
 @media(max-width:960px){
  :root{--p:18px}.hero-content{padding-left:25px;width:75%}.art{right:-5%;width:33%}
- #code{width:111px;padding-left:12px}#resolve{min-width:105px;padding-inline:12px}.link{padding-left:5px}
+ #code{width:111px;padding-left:12px}#resolve,#cancel-preview{min-width:105px;padding-inline:12px}.link{padding-left:5px}
  .jobhead,.item-job{grid-template-columns:17px minmax(0,1fr) 128px 72px 145px;gap:10px}
  .actions{gap:6px}.actions .iconbtn{width:22px}.tag{padding:4px 8px}.search{width:178px}
 }
@@ -170,7 +184,7 @@ dialog .primary{margin-left:auto;font-size:14px}
  #parse{display:grid;grid-template-columns:1fr auto;background:transparent;box-shadow:none;padding:0;gap:10px}
  #parse:focus-within{box-shadow:none}.link,#code{background:white;border-radius:9px;height:45px;padding:0 10px;width:100%;border:none}
  .link{grid-column:1/-1;gap:8px}.link input{font-size:14px}.link>.icon{width:17px}
- #resolve{background:#102e85;height:45px;font-size:14px;min-width:116px}#code{padding:0 14px}
+ #resolve,#cancel-preview{background:#102e85;height:45px;font-size:14px;min-width:116px}#code{padding:0 14px}
  .savepath{margin-top:13px;font-size:12px}.panel{border-radius:14px}
  .toolbar{display:block;padding-top:0;min-height:0}.tabs{height:57px;gap:25px}.tabs button{font-size:14px;gap:6px}.tabs .icon{width:17px}
  .tools{padding:10px 0;border-top:1px solid var(--line)}.search{flex:1;min-width:0}

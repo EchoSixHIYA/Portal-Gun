@@ -49,28 +49,37 @@ function size(n){
 function notify(text,error=false){
   const modal=document.querySelector("dialog[open]");
   const feedback=modal?.querySelector(".feedback");
-  if(feedback && error){feedback.textContent=text;return;}
+  if(feedback&&(error||modal.id==="details")){
+    feedback.classList.toggle("good",!error);
+    feedback.textContent=text;return;
+  }
   clearTimeout(toastTimer);
   $("toast").hidden=false;$("toast").classList.toggle("err",error);$("toast").textContent=text;
   toastTimer=setTimeout(()=>$("toast").hidden=true,error?7200:3200);
 }
-async function api(path,data,method="GET"){
-  const opts={headers:{"X-Portal-Session":csrf},cache:"no-store"};
-  opts.method=method;
+async function api(path,data,method="GET",signal){
+  const opts={method,signal,headers:{"X-Portal-Session":csrf},cache:"no-store"};
   if(data!==undefined){
-    opts.method="POST";opts.headers["Content-Type"]="application/json";opts.body=JSON.stringify(data);
+    const file=data instanceof Blob;
+    opts.method="POST";opts.headers["Content-Type"]=file?"application/x-bittorrent":"application/json";
+    opts.body=file?data:JSON.stringify(data);
   }
   let res;
-  try{res=await fetch("/api/"+path,opts);}catch{throw Error("无法连接 NAS，请检查下载服务或 SSH 隧道");}
+  try{res=await fetch("/api/"+path,opts);}
+  catch(e){
+    if(signal?.aborted) throw e;
+    throw Error("无法连接 NAS，请检查下载服务或 SSH 隧道");
+  }
   if(res.status===401 && csrf) {
     csrf="";location.replace("/");throw Error("登录已过期，请重新登录");
   }
+  if(!res.headers.get("content-type")?.includes("application/json")) throw Error("下载服务没有返回有效数据，请检查 NAS 连接");
   const result=await res.json();
   if(!res.ok) throw Error(result.message||"请求失败，请刷新页面后重试");
   return result;
 }
 async function action(fn,btn,progress){
-  if(busy) return;
+  if(busy)return notify("正在处理上一个操作，请稍候",true);
   busy=true;
   const old=btn?[...btn.childNodes]:[];
   if(btn){btn.disabled=true;btn.textContent=progress;}
@@ -120,22 +129,32 @@ function transferFields(){
   $("baidu-folder").required=enabled;
 }
 $("transfer").onchange=transferFields;
-function showAccount(kind="quark"){
+let afterBinding=null;
+function showAccount(kind="quark",pending=null){
+  afterBinding=pending;
   $("provider").value=kind;accountFields();modal("account");
 }
 $("provider").onchange=accountFields;
 $("manage-cookie").onclick=$("account-btn").onclick=()=>showAccount();
-$("account").onclose=()=>$("cookie").value="";
+$("account").onclose=()=>{$("cookie").value="";afterBinding=null;};
+function accountChanged(kind){
+  const share=model.share;
+  if(share && (share.provider===kind||share.groups?.some(group=>group.provider===kind)))resetPreview();
+}
 $("login").onsubmit=e=>{
   e.preventDefault();
   action(async()=>{
     const kind=$("provider").value,raw=$("cookie").value.trim(),transfer=$("transfer").checked;
+    const resume=kind==="quark"&&afterBinding;
     const credential=kind==="baidu"&&transfer?JSON.stringify({cookie:raw,folder_id:$("baidu-folder").value.trim()}):raw;
     if(kind!=="quark"&&!model.sources) throw Error("请先重启 NAS 下载服务以启用多网盘");
     const r=kind==="quark"?await api("account",{cookie:credential}):
       await api("accounts/"+kind,{credential,transfer});
-    $("account").close();resetPreview();await refresh();
+    const open=$("account").open;
+    if(open)$("account").close();
+    accountChanged(kind);await refresh();
     notify(kind==="quark"?"Cookie 已加密保存，网盘可用 "+size(r.free):"凭证已加密保存，网盘将在使用时验证");
+    if(open&&resume&&model.account&&JSON.stringify(resume)===JSON.stringify(shareData()))parseCurrent();
   },$("bind"),"保存中…");
 };
 $("check").onclick=()=>action(async()=>{
@@ -147,28 +166,47 @@ $("unbind").onclick=()=>{
   if(confirm("确定移除 NAS 上保存的"+$("provider").selectedOptions[0].textContent+"凭证？")) action(async()=>{
     if(kind==="quark") await api("unbind",{});
     else await api("accounts/"+kind,undefined,"DELETE");
-    $("account").close();resetPreview();await refresh();notify("已移除账号");
+    const open=$("account").open;
+    if(open)$("account").close();
+    accountChanged(kind);await refresh();notify("已移除账号");
   });
 };
 function updatePath(){
   $("root").textContent=[model.root||"NAS 下载目录",model.folder.replaceAll("/","\\")].filter(Boolean).join("\\");
   $("root").title=$("root").textContent;
 }
+function useFolder(folder){
+  if(model.folder===folder)return;
+  model.folder=folder;
+  updatePath();
+  if(model.share) previewWarnings(model.share.sourceWarnings||[]);
+}
 $("path-btn").onclick=()=>{
-  $("root-note").textContent="下载根目录  "+model.root;
-  $("folder").value=model.folder;modal("location");$("folder").focus();
+  $("root-note").textContent="个人根目录  "+model.root;
+  $("folder").value=model.folder;
+  $("default-path").title=profile.folder||"个人根目录";
+  modal("location");$("folder").focus();
 };
+$("default-path").onclick=()=>{$("folder").value=profile.folder;$("folder").focus();};
 $("folder-form").onsubmit=e=>{
   e.preventDefault();
-  const v=$("folder").value.trim().replaceAll("\\","/");
-  if(v && v.split("/").some(s=>!s||/[. ]$|[<>:"|?*%]/.test(s))) return notify("请填写有效的相对子目录",true);
-  model.folder=v;$("location").close();updatePath();
-  if(model.share) $("preview-warning").hidden=true;
+  const raw=$("folder").value;
+  action(async()=>{
+    const {folder}=await api("settings/folder",{folder:raw});
+    if(!$("location").open||raw!==$("folder").value)return;
+    useFolder(folder);$("location").close();
+  },$("confirm-path"),"检查中…");
 };
+function replaceLink(value,upload=null){
+  if(upload||($("link").value&&$("link").value!==value)) $("code").value="";
+  model.upload=upload;model.batchLabel=null;
+  $("link").value=value;
+  $("code").disabled=!!upload;
+  resetPreview();
+}
 function pasteShare(value){
   if(value.split(/\r?\n/).filter(s=>/(?:https?|ftps?|ftpes|ed2k):\/\/|magnet:\?/i.test(s)).length>1) return openBatch(value);
-  model.upload=null;
-  $("link").value=value.replace(/[\r\n]+/g," ").trim();resetPreview();
+  stopPreview();replaceLink(value.replace(/[\r\n]+/g," ").trim());
 }
 $("link").onpaste=e=>{
   if(e.clipboardData){e.preventDefault();pasteShare(e.clipboardData.getData("text/plain"));}
@@ -186,6 +224,7 @@ function setTab(name){
   $("refresh").hidden=$("state").hidden=name!=="queue";
   $("limits").hidden=name!=="queue"||!model.protocols;
   $("search").placeholder=name==="queue"?"搜索下载任务":"搜索文件";
+  $("search").setAttribute("aria-label",$("search").placeholder);
   if(name==="files") renderFiles();else renderJobs();
 }
 for(const tab of ["files","queue"]){
@@ -254,44 +293,77 @@ function resetPreview(){
   model.files=[];model.tree=[];model.chosen.clear();model.closed.clear();model.share=null;
   $("preview-warning").hidden=true;renderFiles();
 }
-$("link").oninput=()=>{model.upload=null;resetPreview();};
-$("code").oninput=resetPreview;
+let pendingPreview=null;
+function stopPreview(){
+  pendingPreview?.abort();
+}
+async function runPreview(fn,label){
+  stopPreview();
+  const controller=new AbortController();
+  pendingPreview=controller;
+  const {signal}=controller;
+  $("parse").setAttribute("aria-busy","true");
+  $("resolve").hidden=true;$("cancel-preview").hidden=false;
+  $("preview-status").textContent=label;
+  fileSummary();
+  try{await fn(signal);}
+  catch(e){if(!signal.aborted)notify(e.message,true);}
+  finally{
+    if(pendingPreview===controller){
+      pendingPreview=null;
+      $("parse").removeAttribute("aria-busy");
+      $("resolve").hidden=false;$("cancel-preview").hidden=true;
+      $("preview-status").textContent="";
+      fileSummary();
+    }
+  }
+}
+$("cancel-preview").onclick=stopPreview;
+$("link").oninput=()=>{
+  stopPreview();
+  if(!$("link").value||$("code").disabled)$("code").value="";
+  $("code").disabled=false;model.upload=null;model.batchLabel=null;resetPreview();
+};
+$("code").oninput=()=>{stopPreview();resetPreview();};
 function shareData(){return {link:model.upload||$("link").value.trim(),code:$("code").value.trim()};}
+function previewWarnings(warnings){
+  $("preview-warning").hidden=!warnings.length;
+  $("preview-warning").textContent=warnings.join("\n");
+}
 function present(share,r,folder){
+  if(!r.files.length)throw Error("没有可下载的文件");
   if(!r.files.every(f=>f.key&&f.relative)) throw Error("请重启 NAS 下载服务后重新解析");
-  model.share=share;model.files=r.files;model.tree=tree(r.files);
+  model.share={...share,provider:r.provider};model.files=r.files;model.tree=tree(r.files);
   $("source-name").textContent=r.source_name||"夸克网盘";
   model.chosen.clear();model.closed.clear();
-  $("preview-warning").hidden=!r.warnings.length||folder!==model.folder;
-  $("preview-warning").textContent=r.warnings.join("　");
+  if(!share.groups&&r.files.length===1)model.chosen.add(r.files[0].key);
+  previewWarnings(folder===model.folder?r.warnings:share.sourceWarnings||[]);
   setTab("files");$("file-list").scrollTop=0;
 }
-async function preview(){
+async function preview(signal){
   const share=shareData(),folder=model.folder;
-  const r=await api("preview",{...share,folder});
-  if(JSON.stringify(share)!==JSON.stringify(shareData())) return;
+  const r=await api("preview",{...share,folder},"POST",signal);
+  if(signal.aborted||JSON.stringify(share)!==JSON.stringify(shareData()))return;
   present(share,r,folder);
 }
-$("parse").onsubmit=e=>{
-  e.preventDefault();
-  if(model.share?.groups&&$("link").value===model.share.label) return openBatch();
+function parseCurrent(){
+  if(model.batchLabel&&$("link").value===model.batchLabel) return openBatch();
+  if(!model.ready||!model.protocols)return notify("下载服务尚未就绪，请检查 NAS 连接后再试",true);
   const quark=/https?:\/\/(?:pan|drive)\.quark\.cn\//i.test($("link").value);
-  if(quark&&!model.account) return showAccount();
-  if(!model.ready||!model.protocols) return notify("请先在 NAS 重启下载服务以加载新版协议",true);
-  action(preview,$("resolve"),/^(magnet:|torrent:)/i.test(shareData().link)?"等待元数据…":"解析中…");
-};
+  if(quark&&!model.account)return showAccount("quark",shareData());
+  return runPreview(preview,/^(magnet:|torrent:)/i.test(shareData().link)?"等待元数据…":"解析中…");
+}
+$("parse").onsubmit=e=>{e.preventDefault();parseCurrent();};
 function upload(file){
-  if(!model.protocols) return notify("请先重启 NAS 下载服务",true);
+  if(!model.ready||!model.protocols) return notify("下载服务尚未就绪，请检查 NAS 连接后再试",true);
   if(!file||!file.name.toLowerCase().endsWith(".torrent")||!file.size||file.size>4*1024*1024)
     return notify("请选择不超过 4 MiB 的 .torrent 文件",true);
-  action(async()=>{
-    const res=await fetch("/api/torrent",{method:"POST",headers:{"X-Portal-Session":csrf,
-      "Content-Type":"application/x-bittorrent"},body:file});
-    const result=await res.json();
-    if(!res.ok) throw Error(result.message||"种子上传失败");
-    resetPreview();model.upload=result.link;$("link").value=file.name;$("code").value="";
-    await preview();
-  },$("resolve"),"读取种子…");
+  runPreview(async signal=>{
+    const result=await api("torrent",file,"POST",signal);
+    if(signal.aborted)return;
+    replaceLink(file.name,result.link);
+    await preview(signal);
+  },"读取种子…");
 }
 $("open-torrent").onclick=()=>$("torrent").click();
 $("torrent").onchange=()=>{upload($("torrent").files[0]);$("torrent").value="";};
@@ -302,43 +374,54 @@ for(const type of ["dragenter","dragover","dragleave","drop"]) $("drop").addEven
   if(type==="drop")upload(e.dataTransfer.files[0]);
 });
 function openBatch(raw){
-  if(!model.protocols)return notify("请先重启 NAS 下载服务",true);
+  if(!model.ready||!model.protocols)return notify("下载服务尚未就绪，请检查 NAS 连接后再试",true);
+  stopPreview();
   if(raw!==undefined)$("links").value=raw;
   $("batch-count").textContent="";
   modal("batch");$("links").focus();
 }
 $("open-batch").onclick=()=>openBatch();
 $("batch-form").onsubmit=e=>{
+  // Close cancels outstanding requests, including slow P2P previews.
   e.preventDefault();
   const rows=$("links").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
   if(!rows.length||rows.length>16||rows.some(x=>x.length>16384))return notify("请提供 1 到 16 条有效链接",true);
   if(new Set(rows).size!==rows.length)return notify("有重复链接，请先移除重复行",true);
   action(async()=>{
+    const controller=new AbortController(),{signal}=controller;
+    const cancel=()=>controller.abort();
+    $("batch").addEventListener("close",cancel,{once:true});
+    $("links").readOnly=true;
     const folder=model.folder,results=[];
     let cursor=0,finished=0;
     const worker=async()=>{
-      while(cursor<rows.length){
+      while(!signal.aborted&&cursor<rows.length){
         const i=cursor++;
-        try{results[i]=await api("preview",{link:rows[i],folder});}
+        try{results[i]=await api("preview",{link:rows[i],folder},"POST",signal);}
         catch(ex){results[i]={error:ex.message};}
         $("batch-count").textContent="已解析 "+(++finished)+" / "+rows.length;
       }
     };
-    await Promise.all([worker(),worker(),worker()]);
-    if(!$("batch").open)return;
-    const files=[],warnings=[],groups=[];
+    try{await Promise.all([worker(),worker(),worker()]);}
+    finally{
+      $("links").readOnly=false;
+      $("batch").removeEventListener("close",cancel);
+    }
+    if(signal.aborted||!$("batch").open)return;
+    const files=[],warnings=[],sourceWarnings=[],groups=[];
     results.forEach((r,i)=>{
       const prefix="第 "+(i+1)+" 条";
-      if(r.error){warnings.push(prefix+" "+r.error);return;}
-      groups.push({link:rows[i],index:i});
+      if(r.error){sourceWarnings.push(prefix+" "+r.error);return;}
+      groups.push({link:rows[i],index:i,provider:r.provider});
       warnings.push(...r.warnings.map(s=>prefix+" "+s));
       for(const f of r.files)files.push({...f,relative:prefix+" · "+r.source_name.replaceAll("/","／")+"/"+f.relative,
                                         key:i+"-"+f.key,original:f.key,group:i});
     });
+    warnings.unshift(...sourceWarnings);
     if(!files.length)throw Error(warnings.join("　")||"没有可用文件");
     const label="已解析 "+groups.length+" / "+rows.length+" 条链接";
-    $("batch").close();$("link").value=label;$("code").value="";model.upload=null;
-    present({groups,label},{files,warnings,source_name:"批量链接"},folder);
+    $("batch").close();$("link").value=model.batchLabel=label;$("code").value="";$("code").disabled=true;model.upload=null;
+    present({groups,sourceWarnings},{files,warnings,source_name:"批量链接"},folder);
   },$("batch-run"),"解析中…");
 };
 $("download").onclick=()=>action(async()=>{
@@ -354,18 +437,29 @@ $("download").onclick=()=>action(async()=>{
       const r=await api("jobs/selected",{link:group.link,code:group.code||"",folder,
                                          selected:items.map(f=>f.original||f.key)});
       ids.push(...r.ids);count+=items.length;
-      toggle(model.chosen,items.map(f=>f.key),false);
+      if(model.share===share)toggle(model.chosen,items.map(f=>f.key),false);
     }catch(err){failed.push((share.groups?"第 "+(group.index+1)+" 条 ":"")+err.message);}
   }
-  $("preview-warning").hidden=!failed.length;
-  $("preview-warning").textContent=failed.join("　");
-  if(ids.length){
-    $("state").value="all";model.selected.clear();setTab("queue");await refresh();
-    const index=model.jobs.findIndex(j=>j.id===ids[0]);
-    const firstNew=$("job-list").children[index];
-    if(firstNew)$("job-list").scrollTop=firstNew.offsetTop-$("job-list").offsetTop;
+  const summary="已加入 "+ids.length+" 个任务，包含 "+count+" 个文件";
+  if(model.share===share){
+    previewWarnings([...(share.sourceWarnings||[]),...failed]);
+    if(failed.length){
+      setTab("files");
+      $("preview-warning").scrollIntoView({block:"nearest"});
+    }else if(ids.length){
+      $("state").value="all";model.selected.clear();setTab("queue");
+    }
   }
-  notify("已加入 "+ids.length+" 个任务，包含 "+count+" 个文件"+(failed.length?"。"+failed[0]:""),!!failed.length);
+  if(ids.length){
+    await refresh();
+    if(!failed.length&&model.tab==="queue"){
+      const index=visibleJobs.findIndex(j=>j.id===ids[0]);
+      const firstNew=$("job-list").children[index];
+      if(firstNew)$("job-list").scrollTop=firstNew.offsetTop-$("job-list").offsetTop;
+    }
+  }
+  if(failed.length)notify(ids.length?summary+"，未提交的文件已保留勾选":failed[0],true);
+  else notify(summary+(model.held?"，队列暂停中":""));
 },$("download"),"提交中…");
 let fileBoxes=[],matchedFiles=[];
 function fileSummary(){
@@ -374,14 +468,18 @@ function fileSummary(){
   const bytes=model.files.reduce((n,f)=>n+(model.chosen.has(f.key)?f.size:0),0);
   const unknown=model.files.some(f=>!f.size&&model.chosen.has(f.key));
   $("total").textContent=unknown?(bytes?size(bytes)+" + 待定":"合并后确定"):size(bytes);
-  $("download").disabled=busy||!count||!model.ready;
+  $("download").disabled=busy||!!pendingPreview||!count||!model.ready;
   $("file-count").hidden=!model.files.length;$("file-count").textContent=model.files.length;
   for(const [box,ids,row] of fileBoxes){
     const n=ids.reduce((c,id)=>c+Number(model.chosen.has(id)),0);
     checkState(box,n,ids.length);row.classList.toggle("selected",n>0&&n===ids.length);
   }
-  checkState($("pick-files"),matchedFiles.filter(k=>model.chosen.has(k)).length,matchedFiles.length);
+  const shown=matchedFiles.filter(k=>model.chosen.has(k)).length;
+  checkState($("pick-files"),shown,matchedFiles.length);
+  $("hidden-picks").hidden=count===shown;
+  $("hidden-picks").textContent="其中 "+(count-shown)+" 项未显示，清除搜索";
 }
+$("hidden-picks").onclick=()=>{$("search").value=model.query="";renderFiles();};
 $("pick-files").onchange=()=>{toggle(model.chosen,matchedFiles,$("pick-files").checked);fileSummary();};
 function renderFiles(){
   fileBoxes=[];
@@ -413,7 +511,9 @@ function renderFiles(){
     name.append(glyph(type),element("span","title",item.name));cell.append(name);
     if(dir) cell.append(element("small","",String(children.length)));
     const total=children.reduce((n,f)=>n+f.size,0);
-    row.append(box,cell,element("span","size",total?size(total):((children[0].segments||"")+" 段")),element("span","kind",kind));
+    const unknown=children.some(f=>!f.size);
+    const bytes=unknown?(total?size(total)+" +":!dir&&children[0].segments?children[0].segments+" 段":"大小待定"):size(total);
+    row.append(box,cell,element("span","size",bytes),element("span","kind",kind));
     frag.append(row);
     if(dir&&open) for(const child of item.children) add(child,depth+1);
   }
@@ -453,11 +553,13 @@ function manage(cmd,items){
   if(cmd==="remove"&&!confirm("移除这 "+rows.length+" 条任务记录？已下载的文件和云端副本会保留。")) return;
   if(cmd==="skip"&&!confirm("跳过这 "+rows.length+" 个任务？将保留现有文件和云端副本。")) return;
   action(async()=>{
-    if(model.ready) await api("queue/"+cmd,{ids:rows.map(j=>j.id)});
-    else if(rows.length===1) await api("jobs/"+rows[0].id+"/"+cmd,{});
-    else throw Error("请先重启下载服务再使用批量操作");
-    model.selected.clear();lastQueue="";await refresh();
-    notify("已处理 "+rows.length+" 个任务");
+    try{
+      await api("queue/"+cmd,{ids:rows.map(j=>j.id)});
+      model.selected.clear();
+    }finally{
+      lastQueue="";await refresh();
+    }
+    notify("已处理 "+rows.length+" 个任务"+(model.held&&cmd==="retry"?"，继续队列后开始下载":""));
   });
 }
 let jobBoxes=[],visibleJobs=[];
@@ -487,9 +589,65 @@ function showHold(){
   $("hold").hidden=model.held===undefined;
   $("hold").replaceChildren(icon(model.held?"play":"pause"),model.held?"继续队列":"暂停队列");
 }
+async function checkSaveLink(a){
+  let response;
+  try{response=await fetch(a.href,{method:"HEAD",cache:"no-store"});}
+  catch{notify("无法连接 NAS，请检查连接后重试",true);return false;}
+  if(response.ok)return true;
+  if(response.status===410)notify("文件已变更或链接已过期，请刷新队列并确认 NAS 文件仍在原位置",true);
+  else notify("另存为链接已失效，请从当前登录会话的队列重新获取",true);
+  await refresh();
+  return false;
+}
 async function copyLink(a){
+  if(!await checkSaveLink(a))return;
   try{await navigator.clipboard.writeText(a.href);notify("已复制临时链接，仅限当前登录会话使用");}
   catch{prompt("复制另存为链接",a.href);}
+}
+function saveActions(part,expires,compact=false){
+  const a=element("a","textbtn");
+  if(!compact)a.append(icon("download"));
+  a.append("另存为");a.href=part.url;a.download=part.path.split("/").pop();
+  a.title="下载到此设备，链接有效至 "+new Date(expires*1000).toLocaleTimeString();
+  a.onclick=async event=>{
+    event.preventDefault();
+    if(a.getAttribute("aria-busy")==="true")return;
+    a.setAttribute("aria-busy","true");
+    try{
+      // A native download of a 404/410 can otherwise save the error text as the file.
+      if(await checkSaveLink(a))a.cloneNode(true).click();
+    }finally{a.removeAttribute("aria-busy");}
+  };
+  return [a,button("复制另存为链接","copy",()=>copyLink(a),true)];
+}
+function updateDetails(j){
+  $("job-name").textContent=j.path.split("/").pop();
+  $("job-path").textContent=j.path;
+  const bytes=j.phase==="done"?j.size:j.progress;
+  $("job-details").textContent=(j.source_name||"夸克网盘")+" · "+statusLabel(j)+" · "+size(bytes)+" / "+(j.size?size(j.size):"大小待定")
+    +(j.ranges===false?" · 单连接，不支持续传":"");
+  if(j.peers!==undefined)$("job-details").textContent+="\n已连接 "+j.peers+" / "+j.total_peers+" 个节点"+
+    (j.seeders==null?"":"，其中 "+j.seeders+" 个做种")+"\n上传 "+size(j.upload_speed)+"/s · 累计 "+size(j.uploaded)+
+    (j.provider==="bt"?" · 分享率 "+Number(j.ratio||0).toFixed(2):"");
+  $("job-error").textContent=j.error||(j.phase==="done"&&!j.download&&!j.downloads?"下载目录已变更，无法从当前目录另存为。":"");
+  const parts=j.downloads||(j.download?[{path:j.path,url:j.download,size:j.size}]:[]);
+  const list=$("part-list");
+  const version=parts[0]?.url||"";
+  if(list.dataset.version===version)return;
+  list.dataset.version=version;
+  const frag=document.createDocumentFragment();
+  for(const part of parts){
+    const node=element("div","line part");
+    const title=element("span","",part.path+" · "+size(part.size));title.title=part.path;
+    node.append(title,...saveActions(part,j.expires,true));frag.append(node);
+  }
+  list.replaceChildren(frag);
+}
+function showDetails(j){
+  $("details").dataset.job=j.id;
+  updateDetails(j);
+  modal("details");
+  $("details").scrollTop=0;
 }
 function jobRow(j){
   const row=element("div","grid item-job"),name=j.path.split("/").pop(),s=state(j);
@@ -497,24 +655,7 @@ function jobRow(j){
   jobBoxes.push([box,j.id,row]);
   const file=element("div","item"),info=element("div","info");
   const title=element("button","title",name);title.title=j.path;
-  function showDetails(){
-    $("job-name").textContent=name;$("job-path").textContent=j.path;
-    $("job-details").textContent=(j.source_name||"夸克网盘")+" · "+statusLabel(j)+" · "+size(j.progress)+" / "+(j.size?size(j.size):"大小待定")
-      +(j.ranges===false?" · 单连接，不支持续传":"");
-    if(j.peers!==undefined)$("job-details").textContent+="\n已连接 "+j.peers+" / "+j.total_peers+" 个节点"+
-      (j.seeders==null?"":"，其中 "+j.seeders+" 个做种")+"\n上传 "+size(j.upload_speed)+"/s · 累计 "+size(j.uploaded)+
-      (j.provider==="bt"?" · 分享率 "+Number(j.ratio||0).toFixed(2):"");
-    $("part-list").replaceChildren();
-    for(const part of j.downloads||[]){
-      const node=element("div","line part"),a=element("a","textbtn","另存为");
-      a.href=part.url;a.download=part.path.split("/").pop();
-      const title=element("span","",part.path);title.title=part.path;
-      node.append(title,a,button("复制另存为链接","copy",()=>copyLink(a),true));$("part-list").append(node);
-    }
-    $("job-error").textContent=j.error||"";
-    modal("details");
-  }
-  title.onclick=showDetails;
+  title.onclick=()=>showDetails(j);
   if(j.file_count>1)title.textContent=name+" 等 "+j.file_count+" 个文件";
   const folder=j.path.slice(0,-name.length);
   const detail=element("span","detail",(j.source_name||"夸克网盘")+"  ·  "+(j.size?size(j.size):"合并后确定")+(folder?"  ·  "+folder:""));
@@ -545,13 +686,11 @@ function jobRow(j){
     actions.append(b);
   }
   if(s==="done"&&j.downloads?.length){
-    actions.append(button("另存为","download",showDetails));
+    actions.append(button("另存为","download",()=>showDetails(j)));
   }else if(j.phase==="seeding"&&!j.error){
     actions.append(button("结束做种","pause",()=>manage("stop_seed",[j])));
   }else if(s==="done"&&j.download){
-    const a=element("a","textbtn");a.append(icon("download"),"另存为");a.href=j.download;a.download=name;
-    a.title="下载到此设备，链接有效至 "+new Date(j.expires*1000).toLocaleTimeString();
-    actions.append(a,button("复制另存为链接","copy",()=>copyLink(a),true));
+    actions.append(...saveActions({url:j.download,path:j.path},j.expires));
   }else if(s==="skipped") cmd("restore");
   else if(s==="error"||s==="paused"){cmd("retry",s==="paused"?"继续":"重试");cmd("skip","跳过",true);}
   else {cmd("pause");cmd("prioritize","置顶",true);}
@@ -576,13 +715,38 @@ function connect(ok){
   $("network").classList.toggle("ok",ok);
   $("network").querySelector("span").textContent=ok?"NAS 在线":"未连接";
 }
+function queueNotice(data){
+  const warning=$("warning");
+  const firstCloud=model.jobs.find(j=>j.lane==="cloud"&&!["done","skipped","paused"].includes(j.phase));
+  const blocked=firstCloud?.error&&model.jobs.some(j=>j.lane==="cloud"&&state(j)==="queued");
+  let note=data.warning||"",link;
+  if(model.held){
+    note="队列已暂停，新任务会等待队列继续。";
+    link=button("继续队列","play",()=>{if(model.held)$("hold").click();});
+  }else if(blocked){
+    note="前一项网盘任务出错，后续网盘任务暂时等待。";
+    link=button("查看需处理任务","info",()=>{$("state").value="error";setTab("queue");});
+  }
+  warning.textContent=note;
+  if(link)warning.append(link);
+  if(link&&data.warning)warning.append("　"+data.warning);
+  warning.hidden=!warning.textContent;
+}
 async function refresh(){
   const request=++refreshId;
   try{
     const data=await api("status");
     if(request!==refreshId) return;
-    if(model.account!==data.account) {model.account=data.account;resetPreview();}
+    if(model.account!==data.account) {model.account=data.account;accountChanged("quark");}
+    const wasReady=model.ready;
     model.root=data.root;model.jobs=data.jobs;model.ready=!!data.supports_selection;
+    if(model.ready!==wasReady)fileSummary();
+    $("settings-error").textContent="";
+    if($("details").open){
+      const job=model.jobs.find(j=>j.id===$("details").dataset.job);
+      if(job)updateDetails(job);
+      else{$("details").close();notify("该任务已被移除");}
+    }
     model.held=data.queue_paused;showHold();
     model.sources=data.sources;
     if(!$("drives").hidden) showDrives();
@@ -598,17 +762,17 @@ async function refresh(){
     $("badge").textContent="网盘账号"+(count?" · "+count:"");
     $("badge").title="管理凭证，已保存 "+count+" 个账号";
     updatePath();connect(true);
-    $("warning").textContent=!model.protocols?"下载站已更新，请在 NAS 重启服务以启用磁力、种子和批量解析。":
-      model.held===undefined?"重启 NAS 下载服务后可启用新版队列调度和整列暂停。":
-      model.held?"整个队列已暂停。在下载队列下方点击“继续队列”可恢复处理。":data.warning;
-    $("warning").hidden=!$("warning").textContent;
+    queueNotice(data);
     $("job-count").textContent=model.jobs.length;
     if(first){setTab(model.jobs.length?"queue":"files");first=false;}
     const current=JSON.stringify([data.queue_paused,data.jobs]);
-    if(current!==lastQueue){lastQueue=current;renderJobs();}
+    if(current!==lastQueue){lastQueue=current;if(model.tab==="queue")renderJobs();}
   }catch(e){
     if(request!==refreshId) return;
     connect(false);$("warning").hidden=false;$("warning").textContent=e.message;
+    $("settings-error").textContent=e.message;
+    model.ready=false;fileSummary();
+    if(!$("drives").hidden)showDrives();
   }
 }
 $("refresh").onclick=()=>action(refresh);

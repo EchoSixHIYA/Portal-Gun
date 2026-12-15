@@ -218,7 +218,7 @@ def application(cfg, token=None, engine=None):
     @app.post("/api/check")
     async def check(request: Request):
         e = request.state.engine
-        async with e.control:
+        async with e.quark_scan:
             owner = await e.validate()
             return {"account": owner[:8], "free": await e.quark.space()}
 

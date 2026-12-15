@@ -11,12 +11,12 @@ from pathlib import Path
 from fastcrc import crc64
 
 from .gopeed import Gopeed
-from .native import NATIVE, STAGING, step_native
+from .native import NATIVE, step_native
 from .p2p import PEERS, Peers
 from .quark import Quark
 from .relay import Relay
 from .sources import LABELS, PUBLIC, Sources, classify
-from .state import Job, Problem, Store, destination, seal, subdir, unseal
+from .state import STAGING, Job, Problem, Store, destination, download_folder, seal, unseal
 
 FINAL = {"done", "skipped"}
 PENDING = {"queued", "ready", "resuming"}
@@ -92,6 +92,7 @@ class Engine:
         self.relay = Relay(self.store, cfg, self.quark)
         self.sources = self.relay.sources = Sources(self.store)
         self.control = asyncio.Lock()
+        self.quark_scan = asyncio.Lock()
         self.worker = None
         self.checked = ""
         self.warning = ""
@@ -186,7 +187,7 @@ class Engine:
             return result
 
     async def bind(self, raw):
-        async with self.control:
+        async with self.quark_scan, self.control:
             await self.wait_steps({j.id for j in self.store.jobs() if j.provider == "quark"})
             pending = [j for j in self.store.jobs() if j.provider == "quark" and j.phase not in FINAL]
             if any(not j.error and j.phase not in {"queued", "paused"} for j in pending):
@@ -218,7 +219,7 @@ class Engine:
         return uid
 
     async def unbind(self):
-        async with self.control:
+        async with self.quark_scan, self.control:
             if any(j.provider == "quark" and j.phase not in FINAL for j in self.store.jobs()):
                 raise Problem("请先完成或跳过待处理的任务，再移除账号")
             old = self.quark
@@ -232,7 +233,7 @@ class Engine:
 
     async def submit(self, text, password, folder, preview=False, *, selected=None):
         kind, sid, code, start = classify(text, password)
-        directory = subdir(folder.strip())
+        directory = download_folder(self.cfg.root, folder)
         wanted = None if selected is None else set(selected)
         if wanted is not None and (not wanted or len(wanted) != len(selected)):
             raise Problem("请选择至少一个文件，不能重复选择")
@@ -242,15 +243,22 @@ class Engine:
             ticket = await self.peers.resolve(sid)
             files = [dict(**r, parent="", fid=str(r["index"]), checksum="", version=ticket["digest"])
                      for r in ticket["rows"]]
-        elif kind != "quark":
+        elif kind == "quark":
+            # Protect the client from replacement without blocking queue actions
+            # while scanning a large directory tree.
+            async with self.quark_scan:
+                client = self.quark
+                uid = await self.validate()
+                free = await client.space()
+                files = await client.scan(sid, code, start)
+        else:
             credentials = self.sources.auth(kind)
             revision = hmac.digest(self.selection_key, json.dumps(credentials).encode(), "sha256").hex()
             files = await self.sources.scan(kind, sid, code, start)
         async with self.control:
             if kind == "quark":
-                uid = await self.validate()
-                free = await self.quark.space()
-                files = await self.quark.scan(sid, code, start)
+                if client is not self.quark:
+                    raise Problem("解析期间账号设置已更改，请重新解析")
             else:
                 uid, free = "source:" + kind, None
                 if kind not in PEERS and credentials != self.sources.auth(kind):
@@ -368,11 +376,14 @@ class Engine:
                 await self.restore_saved(batch[0])
                 self.store.save(*batch)
             elif action == "pause" and all(not j.error and j.phase in PENDING | {"downloading"} for j in batch):
-                for j in batch:
-                    if j.phase == "downloading":
-                        await self.go.action(j.gid, "pause")
-                    j.phase = "paused"
-                self.store.save(*batch)
+                try:
+                    for j in batch:
+                        if j.phase == "downloading":
+                            await self.go.action(j.gid, "pause")
+                        j.phase = "paused"
+                finally:
+                    # Preserve successful pauses if a later Gopeed call fails.
+                    self.store.save(*batch)
             elif action == "retry" and all(j.phase not in FINAL and (j.error or j.phase == "paused") for j in batch):
                 if any(j.phase == "saving" and not j.transfer for j in batch):
                     raise Problem("转存结果未知，请检查云端副本后跳过并重新提交")
@@ -384,14 +395,16 @@ class Engine:
                     j.error, j.attempts = "", 0
                 self.store.save(*batch)
             elif action == "skip" and all(j.phase not in FINAL and (j.error or j.phase == "paused") for j in batch):
-                for j in batch:
-                    if j.gid and j.phase in {"downloading", "paused", "resuming"}:
-                        t = await self.go.task(j.gid)
-                        if t["status"] in {"running", "ready", "wait"}:
-                            await self.go.action(j.gid, "pause")
-                    j.phase = "skipped"
-                    self.relay.forget(j.id)
-                self.store.save(*batch)
+                try:
+                    for j in batch:
+                        if j.gid and j.phase in {"downloading", "paused", "resuming"}:
+                            t = await self.go.task(j.gid)
+                            if t["status"] in {"running", "ready", "wait"}:
+                                await self.go.action(j.gid, "pause")
+                        j.phase = "skipped"
+                        self.relay.forget(j.id)
+                finally:
+                    self.store.save(*batch)
             else:
                 raise Problem("当前状态不允许此操作，请刷新队列")
             return [self.public_job(j) for j in batch]
