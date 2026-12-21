@@ -67,6 +67,14 @@
 - [接入调研](./开源接入调研.md) · 网盘支持范围与已知限制
 - [开发与接口](./docs/development.md) · 本地 API、测试和实现细节
 
+## ⚠️ 免责声明
+
+1. 本项目**仅供学习与技术研究**使用。
+2. 本项目通过调用**网盘的非公开接口**实现功能，可能随服务端变更而失效。
+3. 请勿将本软件用于**商业用途**，或用于**侵犯他人版权 / 违反服务条款**的行为。
+4. 使用者应自行承担因使用本软件产生的一切后果，作者不承担任何责任。
+5. 下载的内容版权归原权利人所有，请遵守相关法律法规。
+
 ## 致谢与许可
 
 下载由 [Gopeed](https://github.com/GopeedLab/gopeed) 驱动。网盘接入参考了 [GeZi Downloader](https://github.com/huaotem-bot/GeZi-downloader) 和 [Gopeed 夸克扩展](https://github.com/iGwkang/gopeed-extension-quark)，运行环境由 [Python Build Standalone](https://github.com/astral-sh/python-build-standalone) 提供。

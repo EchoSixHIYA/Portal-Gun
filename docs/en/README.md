@@ -73,6 +73,14 @@ User separation applies inside Portal Gun. Restrict filesystem access to the pro
 - [Integration notes](./integrations.md) describe provider behavior, test coverage, and known limits.
 - [Development and API](./development.md) covers platform dependencies, tests, and the local API.
 
+## ⚠️ Disclaimer
+
+1. This project is intended **solely for learning and technical research**.
+2. It relies on **nonpublic APIs provided by cloud storage services**. Changes on the providers’ servers may cause features to stop working.
+3. Please do not use this software for **commercial purposes** or to **infringe anyone’s copyright or violate any terms of service**.
+4. Users assume full responsibility for all consequences of using this software. The author accepts no liability.
+5. Copyright in downloaded content remains with the respective rights holders. Please comply with all applicable laws and regulations.
+
 ## Credits and license
 
 [Gopeed](https://github.com/GopeedLab/gopeed) handles transfers. [GeZi Downloader](https://github.com/huaotem-bot/GeZi-downloader) and the [Gopeed Quark extension](https://github.com/iGwkang/gopeed-extension-quark) informed the drive integrations. [Python Build Standalone](https://github.com/astral-sh/python-build-standalone) supplies the runtime.

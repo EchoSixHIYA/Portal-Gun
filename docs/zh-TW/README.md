@@ -69,6 +69,14 @@
 - [整合調查](./integrations.md) · 雲端硬碟支援範圍與已知限制
 - [開發與介面](./development.md) · 本機 API、測試和實作細節
 
+## ⚠️ 免責聲明
+
+1. 本專案**僅供學習與技術研究**使用。
+2. 本專案透過呼叫**雲端硬碟的非公開介面**實作相關功能，可能因伺服器端變更而失效。
+3. 請勿將本軟體用於**商業用途**，或用於**侵犯他人著作權 / 違反服務條款**的行為。
+4. 使用者應自行承擔因使用本軟體所產生的一切後果，作者不承擔任何責任。
+5. 下載內容的著作權歸原權利人所有，請遵守相關法律法規。
+
 ## 致謝與授權
 
 下載由 [Gopeed](https://github.com/GopeedLab/gopeed) 驅動。雲端硬碟整合參考了 [GeZi Downloader](https://github.com/huaotem-bot/GeZi-downloader) 和 [Gopeed 夸克擴充套件](https://github.com/iGwkang/gopeed-extension-quark)，執行環境由 [Python Build Standalone](https://github.com/astral-sh/python-build-standalone) 提供。
