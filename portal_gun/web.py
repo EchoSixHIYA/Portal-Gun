@@ -14,6 +14,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import APP_NAME, hls
 from .auth import add_routes, authorize, error
 from .users import Site
+from .login_routes import DriveKind, add_login_routes, supersede
 from .engine import SLOTS, file_stamp, friendly
 from .p2p import MAX_TORRENT
 from .state import PACKAGE, Problem, destination
@@ -50,7 +51,7 @@ class QueueControl(BaseModel):
     paused: StrictBool
 
 
-def application(cfg, token=None, engine=None):
+def application(cfg, token=None, engine=None, *, login_transport=None):
     site = Site(cfg, token or secrets.token_urlsafe(32), engine)
 
     def signature(session, jid, expiry):
@@ -67,6 +68,7 @@ def application(cfg, token=None, engine=None):
     app = FastAPI(title=APP_NAME, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.site = site
     add_routes(app, site)
+    add_login_routes(app, site, login_transport)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
     @app.middleware("http")
@@ -81,7 +83,8 @@ def application(cfg, token=None, engine=None):
             result = JSONResponse({"message": friendly(exc)}, 500)
         result.headers.update({"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                                "Referrer-Policy": "no-referrer", "Content-Security-Policy":
-                               "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"})
+                               "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; "
+                               "base-uri 'none'; form-action 'self'"})
         return result
 
     @app.exception_handler(RequestValidationError)
@@ -108,6 +111,14 @@ def application(cfg, token=None, engine=None):
     @app.get("/banner.png")
     async def banner():
         return FileResponse(STATIC / "banner.png", media_type="image/png")
+
+    @app.get("/drive-login/{kind}")
+    async def drive_login_window(kind: DriveKind):
+        return FileResponse(STATIC / "drive-login.html")
+
+    @app.get("/drive-login.js")
+    async def drive_login_script():
+        return FileResponse(STATIC / "drive-login.js", media_type="text/javascript")
 
     @app.get("/settings.js")
     async def settings_script():
@@ -201,18 +212,22 @@ def application(cfg, token=None, engine=None):
 
     @app.post("/api/account")
     async def login(request: Request, data: Login):
+        supersede(site, request.state.session.user, "quark")
         return await request.state.engine.bind(data.cookie.get_secret_value())
 
     @app.post("/api/accounts/{kind}")
     async def account(request: Request, kind: str, data: DriveLogin):
+        supersede(site, request.state.session.user, kind)
         return await request.state.engine.configure_source(kind, data.credential.get_secret_value(), data.transfer)
 
     @app.delete("/api/accounts/{kind}")
     async def remove_account(request: Request, kind: str):
+        supersede(site, request.state.session.user, kind)
         return await request.state.engine.configure_source(kind)
 
     @app.post("/api/unbind")
     async def unbind(request: Request):
+        supersede(site, request.state.session.user, "quark")
         return await request.state.engine.unbind()
 
     @app.post("/api/check")

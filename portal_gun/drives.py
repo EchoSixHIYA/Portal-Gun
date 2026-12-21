@@ -182,7 +182,7 @@ class UC(Drive):
         for v in rows:
             if v.get("fid", item["fid"]) == item["fid"] and v.get("download_url"):
                 return v["download_url"]
-        raise Problem("UC 未提供下载地址，请绑定有权限的 UC Cookie")
+        raise Problem("UC 未提供下载地址，请在「网盘账号」中使用有权限的 UC 账号扫码登录")
 
 
 class Ali(Drive):
@@ -321,7 +321,7 @@ class Baidu(Drive):
         if errno in (-12, -62, 112, 9019):
             reason = "请先在官方页面完成验证"
         elif errno in (-6, -100, 111):
-            reason = "需要登录，请绑定或更新本人百度网盘 Cookie"
+            reason = "需要登录，请在「网盘账号」中扫码登录百度网盘"
         elif errno in (118, 119):
             reason = "账号没有当前文件的下载权限"
         elif errno == -9:
@@ -366,14 +366,14 @@ class Baidu(Drive):
             **self.query, "fields": '["bdstoken"]'})
         self.token = account["result"].get("bdstoken")
         if not self.token:
-            raise Problem("百度网盘登录已失效，请更新 Cookie")
+            raise Problem("百度网盘登录已失效，请重新扫码登录")
         return self.token
 
     async def direct(self, item):
         if item["raw"].get("dlink"):
             return item["raw"]["dlink"]
         if not self.auth.get("cookie"):
-            raise Problem("此百度分享未提供游客直链，请绑定本人百度网盘 Cookie 后重试")
+            raise Problem("此百度分享未提供游客直链，请扫码登录百度网盘后重试")
         if not self.uk or not self.share_id:
             await self.page("0", "")
         if not self.uk or not self.share_id:

@@ -177,16 +177,18 @@ class Engine:
         await self.sources.files.http.aclose()
         self.store.close()
 
-    async def configure_source(self, kind, raw="", transfer=False):
+    async def configure_source(self, kind, raw="", transfer=False, *, guard=None):
         async with self.control:
             await self.wait_steps({j.id for j in self.store.jobs() if j.provider == kind})
+            if guard:
+                guard()
             result = self.sources.configure(kind, raw, transfer)
             for j in self.store.jobs():
                 if j.provider == kind:
                     self.relay.forget(j.id)
             return result
 
-    async def bind(self, raw):
+    async def bind(self, raw, *, guard=None):
         async with self.quark_scan, self.control:
             await self.wait_steps({j.id for j in self.store.jobs() if j.provider == "quark"})
             pending = [j for j in self.store.jobs() if j.provider == "quark" and j.phase not in FINAL]
@@ -198,6 +200,8 @@ class Engine:
                 free = await client.space()
                 if any(j.owner != owner for j in pending):
                     raise Problem("未完成任务属于其他账号，禁止切换")
+                if guard:
+                    guard()
             except BaseException:
                 await client.close()
                 raise

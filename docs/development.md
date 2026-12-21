@@ -29,7 +29,7 @@ finally { Remove-Item Env:QUARK_TEST_4G }
 
 ## 本地接口
 
-首次启动使用控制台链接片段中的一次性密钥创建管理员。之后每次登录会设置 HttpOnly 会话 Cookie，并在响应中返回 `csrf`。保留 Cookie，并在受保护的 API 请求头中加入 `X-Portal-Session`，值为当前会话的 `csrf`。除种子上传外，请求体均为 JSON。不要记录 Cookie、会话标识、密码、网盘凭据或原始分享链接。
+首次启动使用控制台链接片段中的一次性密钥创建管理员。之后每次登录会设置 HttpOnly 会话 Cookie，并在响应中返回 `csrf`。保留 Cookie，并在受保护的 API 请求头中加入 `X-Portal-Session`，值为当前会话的 `csrf`。除种子上传外，请求体均为 JSON。不要记录二维码、网盘授权请求地址、Cookie、会话标识、密码、网盘凭据或原始分享链接。
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
@@ -43,6 +43,9 @@ finally { Remove-Item Env:QUARK_TEST_4G }
 | GET / POST | `/api/users` | 管理员查看账号或通过 `name` 和 `password` 新建用户 |
 | POST | `/api/users/{name}` | 管理员通过 `active` 启停普通用户，或用 `password` 重置其密码 |
 | GET | `/api/status` | 查看夸克匿名标识、sources 中各网盘的凭证及转存开关状态、下载根目录和文件队列 |
+| POST | `/api/drive-login/start` | 传 `kind` 和可选的转存目录 `folder`，返回本次登录的 `id`、Base64 PNG 及秒数 `expires`、`interval` |
+| POST | `/api/drive-login/poll` | 在同一会话中传 `id`，按返回间隔轮询。状态为 `waiting`、`scanned` 或 `bound`，授权成功即保存，编号随即作废 |
+| POST | `/api/drive-login/cancel` | 传 `id` 取消本次扫码，不影响已绑定的凭据 |
 | POST | `/api/account` | 接受字符串字段 cookie，校验夸克账号及可用空间后加密保存 |
 | POST | `/api/check` | 校验夸克账号及剩余空间 |
 | POST | `/api/unbind` | 没有未完成夸克任务时移除夸克登录态 |

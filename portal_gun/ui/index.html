@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/settings.css">
   <script defer src="/app.js"></script>
+  <script defer src="/drive-login.js"></script>
   <script defer src="/settings.js"></script>
 </head>
 <body>
@@ -114,7 +115,7 @@
         </form>
       </section>
       <section id="drives" hidden>
-        <h2>网盘凭据</h2><p>仅用于你的下载。保存后不显示 Cookie 或令牌原文。</p>
+        <h2>网盘凭据</h2><p>扫码登录后自动保存到你的个人空间。授权信息不会在页面上显示。</p>
         <div id="drive-list"></div>
       </section>
       <section id="security" hidden>
@@ -265,18 +266,36 @@
     <option value="baidu">百度网盘</option>
   </select>
   <p id="account-info"></p>
-  <form id="login" autocomplete="off">
-    <label for="cookie" id="credential-label">登录 Cookie</label>
-    <input id="cookie" type="password" placeholder="粘贴完整的夸克网盘 Cookie" maxlength="32768" autocomplete="new-password" required>
-    <p id="account-help"></p>
+  <section id="sign-options">
     <label id="transfer-option" hidden><input id="transfer" type="checkbox">允许转存至指定云端文件夹，下载后保留副本</label>
     <div id="baidu-path" hidden>
       <label for="baidu-folder">已有的百度网盘文件夹</label>
       <input id="baidu-folder" placeholder="例如 /NAS下载" maxlength="513">
-      <p>实验功能会占用网盘空间。转存后使用本人的普通账号请求下载节点，速度取决于网盘授权。</p>
+      <p>实验功能会占用网盘空间，下载速度由网盘决定。</p>
     </div>
-    <div class="line dialog-actions"><button type="button" id="unbind" class="danger" hidden>移除账号</button><button type="button" id="check" hidden>检查空间</button><button class="primary" id="bind">验证并保存</button></div>
-  </form>
+    <div id="drive-path" hidden>
+      <label for="drive-folder">扫码登录后使用的云端文件夹 ID</label>
+      <input id="drive-folder" placeholder="专用子目录 ID，不是本机路径" maxlength="256">
+      <p id="drive-path-help"></p>
+    </div>
+    <button type="button" class="primary" id="scan-login" aria-haspopup="dialog">扫码登录</button>
+    <p class="scan-hint">在新窗口扫码并在手机上确认，登录成功后自动加密保存到你的 NAS 账号。</p>
+    <details id="manual-login">
+      <summary>手动导入已有凭据</summary>
+      <form id="login" autocomplete="off">
+        <label for="cookie" id="credential-label">登录 Cookie</label>
+        <input id="cookie" type="password" maxlength="32768" autocomplete="new-password" required>
+        <p id="account-help"></p>
+        <button class="primary" id="bind">验证并保存</button>
+      </form>
+    </details>
+    <div class="line dialog-actions"><button type="button" id="unbind" class="danger" hidden>移除账号</button><button type="button" id="check" hidden>检查空间</button></div>
+  </section>
+  <section id="sign-status" hidden>
+    <div id="sign-inline"></div>
+    <p id="sign-progress" role="status"></p>
+    <div class="line"><button id="cancel-login" class="textbtn">取消登录</button><button id="focus-login" class="primary">查看登录窗口</button></div>
+  </section>
   <div role="status" class="feedback"></div>
 </dialog>
 <dialog id="location" aria-labelledby="location-title">

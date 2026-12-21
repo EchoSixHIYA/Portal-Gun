@@ -227,3 +227,22 @@ dialog .primary{margin-left:auto;font-size:14px}
  #limits{font-size:12px;line-height:1.65;margin:0 0 12px 4px}
  .empty span{max-width:280px;line-height:1.8}
 }
+#scan-login{width:100%;margin-top:12px}
+#account .scan-hint{margin:9px 0 16px;line-height:1.65}
+#manual-login{border-top:1px solid var(--line);padding-top:14px}
+#manual-login summary{color:#586c8b;font-size:13px;cursor:pointer}
+#manual-login summary:hover{color:var(--blue)}
+#account .dialog-actions:has(#unbind[hidden]){display:none}
+#sign-progress{margin-bottom:16px}
+.scan-window{min-height:100vh;display:grid;place-items:center;padding:18px}
+.scan-window .scan-card{border-radius:18px;background:white;padding:25px 28px;box-shadow:0 12px 36px #203d7310;max-width:390px}
+.scan-card{text-align:center;min-width:0;overflow-wrap:anywhere}
+.scan-brand{font-size:13px;color:var(--blue)}
+.scan-card h2{font-size:22px;margin-top:6px}
+.scan-card p{color:#526989;font-size:14px;line-height:1.6;margin:8px 0 0}
+.scan-code{width:min(252px,100%);aspect-ratio:1;display:grid;place-items:center;margin:16px auto 0;border:1px solid #dfe7f8;border-radius:14px;overflow:hidden;color:#6c7b98}
+.scan-code img{width:100%;display:block;image-rendering:pixelated}
+.scan-card .scan-state{font-weight:600;color:var(--blue)}
+.scan-card .scan-note{font-size:12px;color:#617490;margin:14px auto;max-width:310px}
+#sign-inline:not(:empty){border-top:1px solid var(--line);padding-top:12px}
+#sign-inline .scan-code{max-width:220px}

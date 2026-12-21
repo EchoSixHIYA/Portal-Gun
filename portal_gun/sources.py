@@ -89,6 +89,13 @@ def classify(text, password=""):
     return kind, sid, code, start
 
 
+def check_baidu_folder(folder):
+    if (not isinstance(folder, str)
+            or not re.fullmatch(r"/[^\\\x00-\x1f:*?\"<>|]{1,512}", folder)
+            or any(part in ("", ".", "..") or part != part.strip() for part in folder[1:].split("/"))):
+        raise Problem("请指定已有的百度网盘专用子目录，例如 /NAS下载")
+
+
 def credential(kind, raw, transfer=False):
     if kind not in DRIVES:
         raise Problem("不支持此账号类型")
@@ -103,10 +110,9 @@ def credential(kind, raw, transfer=False):
                 folder, raw = fields["folder_id"], fields["cookie"]
             except (TypeError, ValueError, KeyError):
                 raise Problem("百度转存需要指定本人的 Cookie 和云端文件夹路径") from None
-            if (not isinstance(folder, str) or not isinstance(raw, str)
-                    or not re.fullmatch(r"/[^\\\x00-\x1f:*?\"<>|]{1,512}", folder)
-                    or any(part in ("", ".", "..") or part != part.strip() for part in folder[1:].split("/"))):
-                raise Problem("请指定已有的百度网盘专用子目录，例如 /NAS下载")
+            check_baidu_folder(folder)
+            if not isinstance(raw, str):
+                raise Problem("请输入单行完整 Cookie")
         raw = re.sub("^Cookie:\\s*", "", raw, flags=re.I)
         if not re.fullmatch(r"[\x20-\x7e]+", raw) or "=" not in raw or transfer and not folder:
             raise Problem("请输入单行完整 Cookie")

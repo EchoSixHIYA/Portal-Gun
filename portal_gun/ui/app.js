@@ -111,6 +111,9 @@ function accountFields(){
   $("account").querySelector(".feedback").textContent="";
   $("account-info").textContent=quark?(saved?"已绑定 · "+model.account:"解析夸克分享需要先登录。"):
     (saved?"已加密保存 · 使用时由网盘验证":"未绑定 · 可先尝试解析公开分享");
+  $("manual-login").open=false;
+  $("scan-login").textContent=(saved?"重新扫码登录":"扫码登录")+" · "+$("provider").selectedOptions[0].textContent;
+  $("drive-folder").value="";
   $("cookie").value="";
   $("cookie").placeholder=token?"Bearer 令牌或单行 JSON":"粘贴完整的登录 Cookie";
   $("credential-label").textContent=token?"访问令牌":"登录 Cookie";
@@ -127,8 +130,14 @@ function transferFields(){
   const enabled=$("provider").value==="baidu"&&$("transfer").checked;
   $("baidu-path").hidden=!enabled;
   $("baidu-folder").required=enabled;
+  const kind=$("provider").value;
+  $("drive-path").hidden=!["ali","xunlei"].includes(kind)||!$("transfer").checked;
+  $("drive-path-help").textContent=kind==="ali"?"使用扫码账号的默认云盘。手动导入时以 JSON 中的目录为准。":"手动导入时以 JSON 中的目录为准。";
 }
 $("transfer").onchange=transferFields;
+$("manual-login").ontoggle=()=>{
+  if(!$("manual-login").open)$("cookie").value="";
+};
 let afterBinding=null;
 function showAccount(kind="quark",pending=null){
   afterBinding=pending;
@@ -136,25 +145,30 @@ function showAccount(kind="quark",pending=null){
 }
 $("provider").onchange=accountFields;
 $("manage-cookie").onclick=$("account-btn").onclick=()=>showAccount();
-$("account").onclose=()=>{$("cookie").value="";afterBinding=null;};
+$("account").onclose=()=>{cancelLogin();$("cookie").value="";afterBinding=null;};
 function accountChanged(kind){
   const share=model.share;
   if(share && (share.provider===kind||share.groups?.some(group=>group.provider===kind)))resetPreview();
+}
+async function bindingSaved(kind,r,resume,auto){
+  const open=$("account").open;
+  if(open)$("account").close();
+  accountChanged(kind);await refresh();
+  const message=auto?providers[kind]+"已登录，凭据已加密保存":"凭据已加密保存";
+  notify(message+(kind==="quark"?"，网盘可用 "+size(r.free):""));
+  if(open&&resume&&model.account&&JSON.stringify(resume)===JSON.stringify(shareData()))parseCurrent();
 }
 $("login").onsubmit=e=>{
   e.preventDefault();
   action(async()=>{
     const kind=$("provider").value,raw=$("cookie").value.trim(),transfer=$("transfer").checked;
     const resume=kind==="quark"&&afterBinding;
+    if(kind==="baidu"&&transfer&&!$("baidu-folder").reportValidity())return;
     const credential=kind==="baidu"&&transfer?JSON.stringify({cookie:raw,folder_id:$("baidu-folder").value.trim()}):raw;
     if(kind!=="quark"&&!model.sources) throw Error("请先重启 NAS 下载服务以启用多网盘");
     const r=kind==="quark"?await api("account",{cookie:credential}):
       await api("accounts/"+kind,{credential,transfer});
-    const open=$("account").open;
-    if(open)$("account").close();
-    accountChanged(kind);await refresh();
-    notify(kind==="quark"?"Cookie 已加密保存，网盘可用 "+size(r.free):"凭证已加密保存，网盘将在使用时验证");
-    if(open&&resume&&model.account&&JSON.stringify(resume)===JSON.stringify(shareData()))parseCurrent();
+    await bindingSaved(kind,r,resume,false);
   },$("bind"),"保存中…");
 };
 $("check").onclick=()=>action(async()=>{

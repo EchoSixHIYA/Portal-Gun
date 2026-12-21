@@ -11,9 +11,13 @@ import sqlite3
 import time
 from collections import deque
 from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
 
 from .engine import Engine, FINAL
 from .state import Problem, Store, destination, download_folder, USER_DIR
+
+if TYPE_CHECKING:
+    from .login_routes import Attempt
 
 LIFETIME = 12 * 3600
 ITERATIONS = 600_000
@@ -43,6 +47,7 @@ class Session:
     csrf: str
     expiry: float
     download_key: bytes
+    login: Attempt | None = None
 
 
 class Site:

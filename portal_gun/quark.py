@@ -166,7 +166,7 @@ class Quark:
             data = (await self.call("account/info")).get("data") or {}
             uid = next((data[k] for k in ("id", "account_id", "uid", "user_id") if data.get(k)), None)
         if not uid:
-            raise Problem("未取得稳定的夸克账号 ID，请重新导入完整 Cookie")
+            raise Problem("未取得稳定的夸克账号 ID，请重新扫码登录")
         return hashlib.sha256(str(uid).encode()).hexdigest()
 
     async def space(self):
