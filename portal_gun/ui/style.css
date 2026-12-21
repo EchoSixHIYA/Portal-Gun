@@ -227,12 +227,31 @@ dialog .primary{margin-left:auto;font-size:14px}
  #limits{font-size:12px;line-height:1.65;margin:0 0 12px 4px}
  .empty span{max-width:280px;line-height:1.8}
 }
-#scan-login{width:100%;margin-top:12px}
-#account .scan-hint{margin:9px 0 16px;line-height:1.65}
-#manual-login{border-top:1px solid var(--line);padding-top:14px}
-#manual-login summary{color:#586c8b;font-size:13px;cursor:pointer}
-#manual-login summary:hover{color:var(--blue)}
+#account{width:min(466px,94vw)}
+@media(min-width:1280px){#account.beside{margin-left:28px}}
+#account #account-info{margin:8px 0 14px}
+.web-login-row{border:1px solid #d9e6ff;border-radius:12px;background:#f4f8ff;padding:14px;gap:8px}
+.web-login-row strong,.web-login-row small{display:block}
+.web-login-row small{margin-top:3px;color:#607493;overflow-wrap:anywhere;font-size:12px}
+#web-login{background:#fff;color:var(--blue);font-weight:600;font-size:13px;border:1px solid #c5d8fc;border-radius:8px;padding:7px 12px}
+#web-login:hover{border-color:var(--blue)}
+#account .credential-head{margin:18px 0 8px;gap:6px}
+#account .credential-head label{margin:0;font-size:14px}
+#account-help{padding:10px 12px;background:#f6f8fb;border-radius:8px;font-size:13px;color:#435475;line-height:1.7;margin-bottom:10px;overflow-wrap:anywhere}
+#account-help ol{padding:0 0 0 20px;margin:0}
+#account-help li+li{margin-top:4px}
+#account-help p,#account #save-note{margin:8px 0 0;font-size:12px;line-height:1.7}
+#account .login-actions{margin-top:20px}
+#account .dialog-actions{border-top:1px solid var(--line);margin-top:17px;padding-top:14px}
 #account .dialog-actions:has(#unbind[hidden]){display:none}
+#drive-list a{font-size:13px;padding:6px 10px;border-radius:7px;background:#eff4ff;color:var(--blue)}
+#drive-list a:hover{background:#e1ebff}
+@media(max-width:480px){
+ #account{padding:20px}
+ #account .credential-head label,#drive-list a{font-size:12px}
+ #drive-list a{padding:6px}
+ #web-login{padding:7px 9px}
+}
 #sign-progress{margin-bottom:16px}
 .scan-window{min-height:100vh;display:grid;place-items:center;padding:18px}
 .scan-window .scan-card{border-radius:18px;background:white;padding:25px 28px;box-shadow:0 12px 36px #203d7310;max-width:390px}

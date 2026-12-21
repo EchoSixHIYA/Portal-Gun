@@ -86,7 +86,7 @@ function route() {
   $("settings").hidden = !open;
   $("open-settings").setAttribute("aria-current",open?"page":"false");
   document.title = open ? "设置 · Portal Gun" : "Portal Gun · NAS 聚合下载站";
-  if (open) selectSection("prefs");
+  if (open) selectSection(new URLSearchParams(location.search).get("view")==="drives"?"drives":"prefs");
   else $("change-password").reset();
   window.scrollTo(0,0);
 }
@@ -114,7 +114,11 @@ async function selectSection(view) {
     catch(e) { $("settings-error").textContent = e.message; }
   }
 }
-for (const item of $("sections").querySelectorAll("button")) item.onclick=()=>selectSection(item.dataset.view);
+for (const item of $("sections").querySelectorAll("button")) item.onclick=()=>{
+  const view=item.dataset.view;
+  history.replaceState(null,"",view==="drives"?"/settings?view=drives":"/settings");
+  selectSection(view);
+};
 
 function settingRow(name,description,mark,kind="") {
   const row = element("div","setting-row"), info = element("div");
@@ -135,6 +139,11 @@ function showDrives() {
     if(saved) row.querySelector("small").classList.add("good");
     const manage = button(saved ? "管理" : "绑定",null,()=>showAccount(kind));
     manage.disabled = !model.ready;
+    if(model.ready){
+      const link=element("a","","网页登录 ↗");
+      websiteLink(link,kind,true);
+      row.append(link);
+    }
     row.append(manage);
     $("drive-list").append(row);
   }

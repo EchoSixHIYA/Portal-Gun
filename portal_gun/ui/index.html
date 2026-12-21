@@ -115,7 +115,7 @@
         </form>
       </section>
       <section id="drives" hidden>
-        <h2>网盘凭据</h2><p>扫码登录后自动保存到你的个人空间。授权信息不会在页面上显示。</p>
+        <h2>网盘凭据</h2><p>点「网页登录」打开官网，复制自己的凭据后回到这里保存。已保存的凭据不会回显。</p>
         <div id="drive-list"></div>
       </section>
       <section id="security" hidden>
@@ -267,28 +267,45 @@
   </select>
   <p id="account-info"></p>
   <section id="sign-options">
-    <label id="transfer-option" hidden><input id="transfer" type="checkbox">允许转存至指定云端文件夹，下载后保留副本</label>
-    <div id="baidu-path" hidden>
-      <label for="baidu-folder">已有的百度网盘文件夹</label>
-      <input id="baidu-folder" placeholder="例如 /NAS下载" maxlength="513">
-      <p>实验功能会占用网盘空间，下载速度由网盘决定。</p>
+    <div class="web-login-row line">
+      <div><strong id="web-title">在网盘官网登录</strong><small id="web-domain"></small></div>
+      <a id="web-login" target="_blank" rel="noopener noreferrer">打开官网 ↗</a>
     </div>
-    <div id="drive-path" hidden>
-      <label for="drive-folder">扫码登录后使用的云端文件夹 ID</label>
-      <input id="drive-folder" placeholder="专用子目录 ID，不是本机路径" maxlength="256">
-      <p id="drive-path-help"></p>
-    </div>
-    <button type="button" class="primary" id="scan-login" aria-haspopup="dialog">扫码登录</button>
-    <p class="scan-hint">在新窗口扫码并在手机上确认，登录成功后自动加密保存到你的 NAS 账号。</p>
-    <details id="manual-login">
-      <summary>手动导入已有凭据</summary>
-      <form id="login" autocomplete="off">
+    <form id="login" autocomplete="off">
+      <div class="line credential-head">
         <label for="cookie" id="credential-label">登录 Cookie</label>
-        <input id="cookie" type="password" maxlength="32768" autocomplete="new-password" required>
-        <p id="account-help"></p>
+        <button type="button" class="textbtn" id="how-copy" aria-expanded="false" aria-controls="account-help">怎么复制？</button>
+      </div>
+      <div id="account-help" hidden>
+        <ol>
+          <li>在网盘官网登录自己的账号，进入文件列表。</li>
+          <li>按 F12 打开「网络」，刷新页面。<span id="request-help"></span></li>
+          <li id="header-help"></li>
+        </ol>
+        <p id="token-help" hidden></p>
+      </div>
+      <input id="cookie" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" required aria-describedby="save-note">
+      <p id="save-note"></p>
+      <label id="transfer-option" hidden><input id="transfer" type="checkbox">允许转存至指定云端文件夹，下载后保留副本</label>
+      <div id="baidu-path" hidden>
+        <label for="baidu-folder">已有的百度网盘文件夹</label>
+        <input id="baidu-folder" placeholder="例如 /NAS下载" maxlength="513">
+        <p>实验功能会占用网盘空间，下载速度由网盘决定。</p>
+      </div>
+      <div id="drive-path" hidden>
+        <div id="ali-drive" hidden>
+          <label for="drive-id">云盘 ID（drive_id）</label>
+          <input id="drive-id" placeholder="扫码时默认使用主云盘" maxlength="256">
+        </div>
+        <label for="drive-folder">云端文件夹 ID（folder_id）</label>
+        <input id="drive-folder" placeholder="专用子目录 ID，非本机路径" maxlength="256">
+        <p>使用 JSON 导入时，也可以在 JSON 中提供目录 ID。</p>
+      </div>
+      <div class="line login-actions">
+        <button type="button" class="textbtn" id="scan-login" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="#i-scan"/></svg>扫码登录</button>
         <button class="primary" id="bind">验证并保存</button>
-      </form>
-    </details>
+      </div>
+    </form>
     <div class="line dialog-actions"><button type="button" id="unbind" class="danger" hidden>移除账号</button><button type="button" id="check" hidden>检查空间</button></div>
   </section>
   <section id="sign-status" hidden>

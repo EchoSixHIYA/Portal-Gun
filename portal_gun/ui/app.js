@@ -98,46 +98,115 @@ function modal(id){
   d.showModal();
 }
 document.querySelectorAll(".close").forEach(b=>b.onclick=()=>b.closest("dialog").close());
-const help={
-  quark:"在夸克网页版开发者工具的“网络”中选择 file/sort 请求，复制请求标头中的 Cookie。验证后加密保存在 NAS。",
-  uc:"先尝试公开分享。若网盘提示登录，请粘贴本人 UC 网盘网页版的完整 Cookie。",
-  baidu:"优先尝试公开分享。需要登录时可保存本人百度网盘 Cookie。下载权限和速度由百度决定，遇到验证时任务会停止。",
-  ali:"粘贴本人访问令牌或含 access_token 的 JSON。若需要设备验证，请附 device_id 和 signature。转存还需 drive_id 和 folder_id。",
-  xunlei:"粘贴本人访问令牌或含 access_token 的 JSON。按需附 device_id、client_id 或 captcha_token。转存需要 folder_id。"
+const driveWeb={
+  quark:{url:"https://pan.quark.cn/list",request:"选择 drive-pc.quark.cn 的 file/sort 请求。"},
+  uc:{url:"https://drive.uc.cn/",request:"选择 pc-api.uc.cn 的文件列表请求。"},
+  baidu:{url:"https://pan.baidu.com/disk/main",request:"选择 pan.baidu.com 的 api/list 请求。"},
+  ali:{url:"https://www.alipan.com/drive/file/all",request:"选择阿里云盘的文件列表请求（如 file/list）。",
+    extra:"也支持含 access_token 的单行 JSON，可附 device_id、signature 等字段。"},
+  xunlei:{url:"https://pan.xunlei.com/",request:"选择 api-pan.xunlei.com 的文件列表请求。",
+    extra:"也支持含 access_token 的单行 JSON，可附 device_id、client_id 等字段。"}
 };
+function websiteLink(link,kind,fromSettings=false){
+  const url=driveWeb[kind].url;
+  link.href=url;
+  link.target="_blank";
+  link.rel="noopener noreferrer";
+  link.title="在新窗口打开"+providers[kind]+"官网";
+  link.setAttribute("aria-label",link.title);
+  link.onclick=event=>{
+    if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+    if(fromSettings)showAccount(kind);
+    copyGuide(true);
+    // Keep a real link as fallback. A provider window never has access to the console.
+    const beside=innerWidth>=1280;
+    const width=Math.min(1060,beside?innerWidth-548:Math.round(screen.availWidth*.68));
+    const height=Math.min(900,Math.round(screen.availHeight*.9));
+    if(width<720)return;
+    const left=beside?window.screenX+innerWidth-width-18:(screen.availLeft||0)+screen.availWidth-width;
+    const top=(screen.availTop||0)+Math.round((screen.availHeight-height)/2);
+    const win=window.open("","_blank","popup,resizable=yes,scrollbars=yes,width="+width+",height="+height+",left="+left+",top="+top);
+    if(!win)return;
+    win.opener=null;
+    win.location.replace(url);
+    $("account").classList.toggle("beside",beside);
+    event.preventDefault();
+  };
+}
+function copyGuide(show){
+  $("account-help").hidden=!show;
+  $("how-copy").setAttribute("aria-expanded",String(show));
+  $("how-copy").textContent=show?"收起说明":"怎么复制？";
+}
+$("how-copy").onclick=()=>copyGuide($("account-help").hidden);
+function clearAccountInputs(){
+  for(const id of ["cookie","drive-folder","drive-id","baidu-folder"])$(id).value="";
+  $("cookie").setCustomValidity("");
+}
 function accountFields(){
-  const kind=$("provider").value, quark=kind==="quark", token=["ali","xunlei"].includes(kind);
+  const kind=$("provider").value, quark=kind==="quark";
+  const web=driveWeb[kind], token=!!web.extra;
   const saved=quark?model.account:model.sources?.[kind]?.bound;
   $("account").querySelector(".feedback").textContent="";
-  $("account-info").textContent=quark?(saved?"已绑定 · "+model.account:"解析夸克分享需要先登录。"):
-    (saved?"已加密保存 · 使用时由网盘验证":"未绑定 · 可先尝试解析公开分享");
-  $("manual-login").open=false;
-  $("scan-login").textContent=(saved?"重新扫码登录":"扫码登录")+" · "+$("provider").selectedOptions[0].textContent;
-  $("drive-folder").value="";
-  $("cookie").value="";
-  $("cookie").placeholder=token?"Bearer 令牌或单行 JSON":"粘贴完整的登录 Cookie";
-  $("credential-label").textContent=token?"访问令牌":"登录 Cookie";
-  $("account-help").textContent=help[kind];
+  $("account-info").textContent=saved?(quark?"已绑定 · "+model.account:"已加密保存 · 使用时由网盘验证"):
+    (quark?"解析夸克分享需要先绑定账号。":"未绑定 · 可先尝试解析公开分享");
+  clearAccountInputs();
+  $("account").classList.remove("beside");
+  copyGuide(false);
+  websiteLink($("web-login"),kind);
+  $("web-title").textContent="登录"+providers[kind];
+  $("web-domain").textContent=new URL(web.url).hostname;
+  $("cookie").placeholder=token?"粘贴 Authorization 值或单行 JSON":"粘贴完整的 Cookie 值";
+  $("credential-label").textContent=token?"访问令牌（Authorization）":"登录 Cookie";
+  $("request-help").textContent=web.request;
+  $("header-help").textContent="在「请求标头」里只复制 "+(token?"Authorization":"Cookie")+" 的值，回到这里粘贴。请勿复制整个请求或分享凭据。";
+  $("token-help").hidden=!token;
+  $("token-help").textContent=web.extra||"";
+  $("save-note").textContent="仅限本人凭据。NAS 加密保存，重启后可复用，失效时再更新。";
   $("transfer-option").hidden=!token&&kind!=="baidu";
   $("transfer").checked=!!model.sources?.[kind]?.transfer;
-  $("baidu-folder").value="";
   transferFields();
   $("check").hidden=!quark||!saved;
   $("unbind").hidden=!saved;
-  $("bind").textContent=quark?"验证并保存":"加密保存";
+  $("bind").textContent=quark?"验证并保存":saved?"更新凭据":"加密保存";
 }
 function transferFields(){
-  const enabled=$("provider").value==="baidu"&&$("transfer").checked;
-  $("baidu-path").hidden=!enabled;
-  $("baidu-folder").required=enabled;
-  const kind=$("provider").value;
-  $("drive-path").hidden=!["ali","xunlei"].includes(kind)||!$("transfer").checked;
-  $("drive-path-help").textContent=kind==="ali"?"使用扫码账号的默认云盘。手动导入时以 JSON 中的目录为准。":"手动导入时以 JSON 中的目录为准。";
+  const kind=$("provider").value, transfer=$("transfer").checked;
+  $("baidu-path").hidden=kind!=="baidu"||!transfer;
+  $("baidu-folder").required=!$("baidu-path").hidden;
+  $("drive-path").hidden=!driveWeb[kind].extra||!transfer;
+  $("ali-drive").hidden=kind!=="ali";
 }
 $("transfer").onchange=transferFields;
-$("manual-login").ontoggle=()=>{
-  if(!$("manual-login").open)$("cookie").value="";
+$("cookie").oninput=()=>$("cookie").setCustomValidity("");
+$("cookie").onpaste=event=>{
+  // Inspect only the user's explicit paste. Never request clipboard access.
+  const pasted=event.clipboardData?.getData("text/plain")?.trim();
+  if(!pasted)return;
+  if(/[\r\n]/.test(pasted)||pasted.length>32768||/^(curl\b|fetch\(|https?:\/\/)/i.test(pasted)){
+    event.preventDefault();
+    $("cookie").value="";
+    $("cookie").setCustomValidity("请只粘贴对应的单行凭据，不能粘贴整条请求、网址或多行内容。");
+    $("cookie").reportValidity();
+  }
 };
+function manualCredential(kind,raw,transfer){
+  if(!raw||raw.length>32768)throw Error("请填写有效的单行凭据");
+  if(!driveWeb[kind].extra){
+    if(!/^(?:Cookie:\s*)?[^=\s:;]+=.+/i.test(raw))throw Error("请粘贴 Cookie 的完整值");
+    return kind==="baidu"&&transfer?JSON.stringify({cookie:raw,folder_id:$("baidu-folder").value.trim()}):raw;
+  }
+  if(/^(?:Cookie:|(?:__puus|__pus|BDUSS)=)/i.test(raw)||raw.includes(";"))throw Error("此网盘需填写 Authorization 的值");
+  if(!transfer)return raw;
+  let data;
+  try{data=raw.startsWith("{")?JSON.parse(raw):{access_token:raw};}
+  catch{throw Error("请检查凭据 JSON 格式");}
+  if(typeof data?.access_token!=="string")throw Error("请填写访问令牌");
+  if($("drive-folder").value.trim())data.folder_id=$("drive-folder").value.trim();
+  if(kind==="ali"&&$("drive-id").value.trim())data.drive_id=$("drive-id").value.trim();
+  if(!data.folder_id||kind==="ali"&&!data.drive_id)throw Error(kind==="ali"?"转存需要云盘 ID 和文件夹 ID":"转存需要文件夹 ID");
+  return JSON.stringify(data);
+}
 let afterBinding=null;
 function showAccount(kind="quark",pending=null){
   afterBinding=pending;
@@ -145,16 +214,21 @@ function showAccount(kind="quark",pending=null){
 }
 $("provider").onchange=accountFields;
 $("manage-cookie").onclick=$("account-btn").onclick=()=>showAccount();
-$("account").onclose=()=>{cancelLogin();$("cookie").value="";afterBinding=null;};
+$("account").onclose=()=>{
+  if($("account").open)return;
+  cancelLogin();clearAccountInputs();afterBinding=null;
+};
+window.addEventListener("pagehide",clearAccountInputs);
 function accountChanged(kind){
   const share=model.share;
   if(share && (share.provider===kind||share.groups?.some(group=>group.provider===kind)))resetPreview();
 }
 async function bindingSaved(kind,r,resume,auto){
+  clearAccountInputs();
   const open=$("account").open;
   if(open)$("account").close();
   accountChanged(kind);await refresh();
-  const message=auto?providers[kind]+"已登录，凭据已加密保存":"凭据已加密保存";
+  const message=auto?providers[kind]+"已登录，凭据已加密保存":providers[kind]+"凭据已保存到 NAS，请清空剪贴板";
   notify(message+(kind==="quark"?"，网盘可用 "+size(r.free):""));
   if(open&&resume&&model.account&&JSON.stringify(resume)===JSON.stringify(shareData()))parseCurrent();
 }
@@ -164,7 +238,7 @@ $("login").onsubmit=e=>{
     const kind=$("provider").value,raw=$("cookie").value.trim(),transfer=$("transfer").checked;
     const resume=kind==="quark"&&afterBinding;
     if(kind==="baidu"&&transfer&&!$("baidu-folder").reportValidity())return;
-    const credential=kind==="baidu"&&transfer?JSON.stringify({cookie:raw,folder_id:$("baidu-folder").value.trim()}):raw;
+    const credential=manualCredential(kind,raw,transfer);
     if(kind!=="quark"&&!model.sources) throw Error("请先重启 NAS 下载服务以启用多网盘");
     const r=kind==="quark"?await api("account",{cookie:credential}):
       await api("accounts/"+kind,{credential,transfer});

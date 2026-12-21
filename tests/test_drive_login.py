@@ -6,6 +6,7 @@ import json
 import httpx
 import pytest
 
+from portal_gun.engine import Engine
 from portal_gun.quark import Quark
 from portal_gun.web import application
 from signin import sign_in
@@ -268,5 +269,48 @@ async def test_newer_manual_import_and_invalid_grant(tmp_path):
             result = await poll(app, c, await start(c, "uc"))
             assert result.status_code == 400 and SECRET not in result.text
             assert e.sources.auth("uc")["cookie"] == "__pus=new-import"
+    finally:
+        await app.state.site.close()
+
+
+@pytest.mark.asyncio
+async def test_pasted_credentials_survive_restart_without_echo(tmp_path, monkeypatch):
+    e, cloud = await fake_engine(tmp_path)
+    cfg = e.cfg
+    app = application(cfg, "setup", e)
+    grants = {"uc": "Cookie: session=synthetic-uc", "ali": "Authorization: Bearer synthetic-ali",
+              "baidu": "Cookie: session=synthetic-baidu", "xunlei": "Bearer synthetic-xunlei"}
+    try:
+        async with client(app) as c:
+            await sign_in(c, "setup")
+            with monkeypatch.context() as patch:
+                patch.setattr("portal_gun.engine.Quark", lambda raw: Quark(
+                    raw, transport=httpx.MockTransport(cloud.api), spacing=0))
+                bound = await c.post("/api/account", json={"cookie": "Cookie: " + COOKIE})
+                assert bound.is_success and SECRET not in bound.text
+            for kind, raw in grants.items():
+                saved = await c.post("/api/accounts/" + kind, json={"credential": raw})
+                assert saved.is_success and "synthetic-" not in saved.text
+            await c.post("/api/auth/logout", json={})
+    finally:
+        await app.state.site.close()
+
+    assert b"synthetic-" not in (cfg.state / "queue.sqlite3").read_bytes()
+    reopened = Engine(cfg)
+    app = application(cfg, "unused", reopened)
+    try:
+        async with client(app) as c:
+            assert (await c.get("/api/status")).status_code == 401
+            await sign_in(c)
+            status = await c.get("/api/status")
+            assert status.json()["account"] == OWNER[:8] and "synthetic-" not in status.text
+            assert reopened.quark.cookie == COOKIE
+            for kind in grants:
+                assert status.json()["sources"][kind]["bound"]
+                data = reopened.sources.auth(kind)
+                if kind in {"ali", "xunlei"}:
+                    assert data["access_token"] == "synthetic-" + kind
+                else:
+                    assert data["cookie"] == "session=synthetic-" + kind
     finally:
         await app.state.site.close()
