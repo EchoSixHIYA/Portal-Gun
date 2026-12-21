@@ -1,8 +1,21 @@
 # Portal Gun · 开发与接口
 
+[Portal Gun](../README.md) · **简体中文** · [English](./en/development.md) · [繁體中文](./zh-TW/development.md)
+
+## 平台适配
+
+服务端目前已在 **Windows x64** 上通过测试。其他平台已列入适配计划。移植时需要处理以下依赖。
+
+| 范围 | 当前实现 | 适配时要验证的行为 |
+| --- | --- | --- |
+| 安装与启动 | `setup.cmd` 准备 Windows x64 的 Python 和 Gopeed，`start.cmd` 和 `connect.cmd` 负责启动 | 校验目标平台的安装包，分别测试初次安装、升级和服务重启 |
+| 凭据与账号 | `state.py` 调用 Windows DPAPI，密钥保护与运行服务的系统账号相关 | 加密保存、重启后读取和用户隔离。迁移前先备份数据，跨系统时可能需要重新绑定网盘 |
+| 下载进程 | `gopeed.py` 使用 Windows 进程标志和 Job Object 限制出站流量 | 验证独立进程、回环监听、限速、停止及重连 |
+| 文件与目录 | `state.py` 和 `native.py` 检查路径和临时文件 | 验证目标文件系统上的目录边界、重名处理、断点续传和文件移动 |
+
 ## 运行测试
 
-在 NAS 上打开 PowerShell，切换到项目目录后运行测试。
+在运行 Windows 的 NAS 上打开 PowerShell，切换到项目目录后运行测试。
 
 ```powershell
 Set-Location -LiteralPath 'D:\Apps\Portal Gun'  # 替换为本机安装目录
@@ -58,10 +71,13 @@ finally { Remove-Item Env:QUARK_TEST_4G }
 | POST | `/api/queue/{action}` | 接收 ids 数组，支持 prioritize、pause、retry、skip、remove、stop_seed，restore 限单项 |
 | POST | `/api/queue-control` | 传入布尔字段 paused，暂停或继续整个队列，重启后仍生效 |
 | GET / HEAD | `/download/{id}/{expiry}/{proof}` | 使用状态接口给出的 download 地址，从 NAS 下载已完成的文件，支持单区间 Range |
+| GET / HEAD | `/download/{id}/{expiry}/{proof}/{index}` | 通过 `downloads` 中的签名地址取回多文件种子中的单个已选文件 |
 | POST | `/api/jobs/{id}/pause` | 暂停等待中或正在下载的文件 |
 | POST | `/api/jobs/{id}/retry` | 继续暂停的任务、重试错误或重新校验 |
 | POST | `/api/jobs/{id}/skip` | 跳过已暂停或出错的文件，保留现有数据 |
 | POST | `/api/jobs/{id}/restore` | 恢复已跳过且尚未提交给 Gopeed 的原转存副本，需核对账号、目录、大小和路径冲突 |
+
+### 预览与提交
 
 预览和整批提交使用下面的请求体。省略 folder 时使用账号默认子目录，传入空字符串时使用个人根目录。code 可以省略。选择下载还需要增加 `selected` 字段，值为从预览结果中选出的文件 key 数组，最多 5000 项。目录选择在浏览器中展开为文件列表。服务重启后需重新解析。
 
@@ -73,19 +89,20 @@ finally { Remove-Item Env:QUARK_TEST_4G }
 }
 ```
 
-将 `link` 改成 HTTP(S) 文件链接即可直接使用。预览返回 `provider`、`source_name`、`files` 等字段，非夸克来源的 `free` 为空。任务的 `ranges` 表示是否采用分段，`cloud_copy` 表示是否记录过转存副本。百度转存的 credential 是含 cookie 和 folder_id 的 JSON 字符串，folder_id 为已存在的专用云端绝对路径。其他格式见操作手册。
+将 `link` 改成 HTTP(S) 文件链接即可直接使用。预览返回 `provider`、`source_name`、`files` 等字段，非夸克来源的 `free` 为空。任务的 `ranges` 表示是否采用分段，`cloud_copy` 表示是否记录过转存副本。百度转存的 credential 是含 cookie 和 folder_id 的 JSON 字符串，folder_id 为已存在的专用云端绝对路径。其他格式见[操作手册](../操作手册.md)。
+
+### 连接数与已完成文件
 
 个人资料返回 `connections`（个人上限）、`max_connections`（站点上限）、`connection_guides`（按来源提供名称、自动值和推荐上下界）和 `source_connections`。保存偏好时，`source_connections` 接受如 `{"quark":3000,"http":8}` 的完整映射。支持 `quark`、`uc`、`ali`、`xunlei`、`baidu`、`http`、`dropbox`、`gdrive`、`ftp`，各值均须为 1 至站点上限间的整数。省略字段保留旧设置，空对象恢复各来源自动值。
 
 预览中每个可调文件的 `connection_cap` 已考虑站点上限、文件大小和已知的分段限制。提交时可用 `connections` 临时覆盖来源偏好，必须在 1 和个人上限之间，BT、电驴和 HLS 不接受该字段。新任务保存入队时的 `requested_connections`。状态接口给出按文件条件计算的 `connection_limit`，传输中还可查看 Gopeed 设置的 `connections` 和中转活跃分段数 `active`。
 
-已完成任务的 `download` 是可由当前登录会话使用的相对链接，`expires` 为过期时间戳，约 15 分钟后失效。链接仅能访问对应的已完成文件，服务重启后失效。请勿记录或公开下载地址。移除任务时保留文件，只清理关联任务记录。 多文件种子以一个任务保存选择范围，完成后返回 `downloads` 列表，每项均有 path、size、url，签名独立绑定文件索引。批量输入由页面逐条预览和分组提交，单条失败不回滚已经加入的其他链接。
+已完成任务的 `download` 是可由当前登录会话使用的相对链接，`expires` 为过期时间戳，约 15 分钟后失效。链接仅能访问对应的已完成文件，服务重启后失效。请勿记录或公开下载地址。移除任务时保留文件，只清理关联任务记录。多文件种子以一个任务保存选择范围，完成后返回 `downloads` 列表，每项均有 path、size、url，签名独立绑定文件索引。批量输入由页面逐条预览和分组提交，单条失败不回滚已经加入的其他链接。
 
 ## 实现说明
 
 - `sources.py` 识别来源并分隔凭证。`drives.py` 读取 UC、阿里、迅雷和百度的分享目录，取链前重新检查文件。阿里、迅雷、百度的转存开关默认关闭，开启后会保留云端副本。
 - `public_http.py` 逐次解析并检查 DNS，拒绝私有、环回、链路本地等非公网地址。每一跳只连接本次检查过的 IP，按原域名验证 TLS，连接池按主机隔离。普通直链不转发登录凭证。服务器不支持 Range 或不同偏移的版本标识不一致时改用整文件请求，仍核对原版本和长度。
-
 - `quark.py` 只接受指定域名的分享 URL，分页扫描目录，按文件获取最新转存凭证并查询转存结果。限制为每次 5000 个文件、2000 个目录和 64 层子目录。遇到重复分页、空文件或未知大小会停止整批提交。
 - `p2p.py` 通过 Gopeed 的解析 ID 申请、复用和释放元数据，BT 提交原始 selectFiles 索引。私有种子请先确认站点规则。上传的种子只保留原始 info 及校验过的 Tracker，不启用自带的 Web Seed。Gopeed 仍可能保存种子、磁力和 Tracker 信息，请保护整个数据目录。
 - `native.py` 让 BT、电驴和 M3U8 先写入下载根目录下的 `.nas-incomplete/<任务 ID>`。核对任务、临时目录、大小和选中项后才移入目标目录。Windows 上若 Gopeed 无法删除未选片段，只有逐文件进度与 [Gopeed 校验分片图](https://github.com/GopeedLab/gopeed/blob/v2.0.0/internal/protocol/bt/fetcher.go#L465-L549) 均完整时才接受已验证的选择。
@@ -99,5 +116,4 @@ finally { Remove-Item Env:QUARK_TEST_4G }
 - 站点线程上限取 [GeZi 超载档](https://github.com/huaotem-bot/GeZi-downloader/blob/v2.4.5/src/GeZi.Core/Support/SpeedTier.cs#L55-L71)的 3000，夸克自动值维持输出档 1024。[各来源的默认值和建议](../操作手册.md#如何设置线程数)在 `state.py` 中维护。按 [GeZi 最小分片规则](https://github.com/huaotem-bot/GeZi-downloader/blob/v2.4.5/src/GeZi.DownloadEngine/Planning/ChunkSplitter.cs#L105-L115)限制小文件的连接数。实际拆分、逐步增加连接及续传由 [Gopeed](https://github.com/GopeedLab/gopeed/blob/v2.0.0/internal/protocol/http/fetcher.go#L1022-L1025)管理。
 - `gopeed.py` 管理专用 Gopeed 进程、API 认证、目录、文件名、分段数及任务状态。关闭自动解压和自动种子任务。创建分段下载任务时将计算出的上限传给 `opts.extra.connections`。不支持分段的文件使用单连接。
 - `web.py` 和 `ui/` 提供本地控制台与 API，无外部前端依赖。
-
 - `users.py` 和 `auth.py` 管理登录、会话和工作目录。每个站点用户有独立的 Engine、Gopeed 进程、任务库和签名密钥。
