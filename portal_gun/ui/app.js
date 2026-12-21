@@ -68,7 +68,7 @@ async function api(path,data,method="GET",signal){
   try{res=await fetch("/api/"+path,opts);}
   catch(e){
     if(signal?.aborted) throw e;
-    throw Error("无法连接 NAS，请检查下载服务或 SSH 隧道");
+    throw Error("无法连接 NAS，请检查下载服务和网络连接");
   }
   if(res.status===401 && csrf) {
     csrf="";location.replace("/");throw Error("登录已过期，请重新登录");

@@ -1,4 +1,4 @@
-"""Loopback web console, user-scoped APIs and signed download routes."""
+"""Web console, user-scoped APIs and signed download routes."""
 import hmac
 import secrets
 import time
@@ -69,11 +69,18 @@ def application(cfg, token=None, engine=None, *, login_transport=None):
     app.state.site = site
     add_routes(app, site)
     add_login_routes(app, site, login_transport)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+    hosts = ["localhost", "127.0.0.1"]
+    if cfg.lan_ip:
+        hosts.append(cfg.lan_ip)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
 
     @app.middleware("http")
     async def protect(request: Request, call_next):
         try:
+            # Gopeed uses private loopback URLs even when the console is on the LAN.
+            if request.url.path.startswith(("/content/", "/stream/")) and (
+                    not request.client or request.client.host != "127.0.0.1"):
+                return error("仅供 NAS 本机下载器使用", 403)
             result = await authorize(site, request)
             if result is None:
                 result = await call_next(request)

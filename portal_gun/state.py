@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import ctypes as ct
+import ipaddress
 import json
 import os
 import re
@@ -36,6 +37,11 @@ class Settings:
     seed_seconds: int = 1
     seed_ratio: float = 0.0
     relay_limit: int | None = None  # Site-wide ceiling for a user who changes preferences at runtime.
+    lan_ip: str = ""
+
+    @property
+    def listen_host(self):
+        return "0.0.0.0" if self.lan_ip else "127.0.0.1"
 
     def connections_for(self, size: int) -> int:
         # GeZi's size tiers bound the useful work per file. Gopeed also splits dynamically.
@@ -48,11 +54,19 @@ class Settings:
         file = BASE / "local.toml"
         data = tomllib.loads(file.read_text(encoding="utf-8-sig")) if file.exists() else {}
         if set(data) - {"root", "connections", "cleanup", "port", "go_port",
-                        "p2p_upload_kib", "seed_seconds", "seed_ratio"}:
+                        "p2p_upload_kib", "seed_seconds", "seed_ratio", "lan_ip"}:
             raise Problem("local.toml 中有未知设置")
         if "root" in data:
             data["root"] = BASE / data["root"]
         cfg = cls(**data)
+        if cfg.lan_ip != "":
+            try:
+                address = ipaddress.IPv4Address(cfg.lan_ip)
+            except ValueError:
+                raise Problem("lan_ip 应填写 NAS 的局域网 IPv4 地址") from None
+            if (not isinstance(cfg.lan_ip, str) or not address.is_private or address.is_loopback
+                    or address.is_unspecified or address.is_reserved or address.is_link_local):
+                raise Problem("lan_ip 应填写 NAS 的局域网 IPv4 地址")
         if (type(cfg.connections) is not int or not 1 <= cfg.connections <= MAX_CONNECTIONS
                 or type(cfg.cleanup) is not bool
                 or type(cfg.p2p_upload_kib) is not int or not 0 <= cfg.p2p_upload_kib <= 1048576

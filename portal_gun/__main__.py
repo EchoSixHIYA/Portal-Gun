@@ -20,10 +20,11 @@ async def run():
     key = secrets.token_urlsafe(32)
     app = application(cfg, key)
     setup = app.state.site.empty()
-    url = f"http://127.0.0.1:{cfg.port}/" + (f"#{key}" if setup else "")
+    host = "127.0.0.1" if setup else cfg.lan_ip or "127.0.0.1"
+    url = f"http://{host}:{cfg.port}/" + (f"#{key}" if setup else "")
     with socket.socket() as sock:
-        sock.bind(("127.0.0.1", cfg.port))
-        server = uvicorn.Server(uvicorn.Config(app, access_log=False,
+        sock.bind((cfg.listen_host, cfg.port))
+        server = uvicorn.Server(uvicorn.Config(app, access_log=False, proxy_headers=False,
                                                 log_level="warning", timeout_graceful_shutdown=15))
         async def announce():
             while not server.started:

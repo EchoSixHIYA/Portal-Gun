@@ -4,7 +4,7 @@ import asyncio
 import httpx
 import pytest
 
-from portal_gun.state import Settings, Store, Job
+from portal_gun.state import Settings, Store, Job, Problem
 from portal_gun.web import application
 from signin import sign_in
 from test_flow import COOKIE, free_port
@@ -162,3 +162,39 @@ async def test_two_real_gopeed_instances_and_separate_files(tmp_path):
         assert (await admin.get(jb["download"])).status_code == 404
         await member.post("/api/auth/logout")
         assert (await member.get(jb["download"])).status_code == 404
+
+
+def test_lan_config_is_opt_in(tmp_path, monkeypatch):
+    monkeypatch.setattr("portal_gun.state.BASE", tmp_path)
+    assert Settings.load().listen_host == "127.0.0.1"
+    path = tmp_path / "local.toml"
+    path.write_text("lan_ip = '192.168.1.10'")
+    assert Settings.load().listen_host == "0.0.0.0"
+    for invalid in ("'0.0.0.0'", "'*'", "'127.0.0.1'", "'example.com'", "'8.8.8.8'", "123"):
+        path.write_text("lan_ip = " + invalid)
+        with pytest.raises(Problem, match="lan_ip"):
+            Settings.load()
+
+
+@pytest.mark.asyncio
+async def test_lan_login_host_and_internal_downloads(tmp_path):
+    cfg = config(tmp_path)
+    cfg.lan_ip = "192.168.1.10"
+    base = f"http://{cfg.lan_ip}:{cfg.port}"
+    app = application(cfg, "setup")
+    transport = httpx.ASGITransport(app=app, client=("192.168.1.20", 41110))
+    async with app.router.lifespan_context(app), httpx.AsyncClient(transport=transport, base_url=base) as lan:
+        assert (await lan.get("/settings")).status_code == 200
+        assert (await lan.get("/", headers={"Host": "example.com"})).status_code == 400
+        assert (await lan.get("/api/status")).status_code == 401
+        async with client(app) as local:
+            await sign_in(local, "setup")
+            for path in ("/content/demo/test", "/stream/demo/test/index.m3u8"):
+                assert (await local.get(path)).status_code == 404
+                r = await lan.get(path, headers={"X-Forwarded-For": "127.0.0.1"})
+                assert r.status_code == 403
+        lan.headers["Origin"] = base
+        await sign_in(lan)
+        assert (await lan.get("/api/auth/session")).json()["user"]["admin"]
+        assert (await lan.get("/api/users")).is_success
+        assert (await lan.get("/api/users", headers={"Origin": "http://example.com"})).status_code == 403
