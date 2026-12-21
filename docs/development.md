@@ -38,7 +38,7 @@ finally { Remove-Item Env:QUARK_TEST_4G }
 | POST | `/api/auth/login` | 传入 `name`、`password` 登录 |
 | POST | `/api/auth/logout` | 注销当前会话 |
 | POST | `/api/auth/password` | 提供 `current` 和新 `password`，更新当前会话并撤销旧会话 |
-| POST | `/api/settings` | 保存 `folder`、`connections`、`cleanup` |
+| POST | `/api/settings` | 保存 `folder`、`connections`、`cleanup` 和可选 `source_connections` |
 | POST | `/api/settings/folder` | 检查本次保存的相对子目录 `folder` 并返回规范化路径，不修改偏好或创建目录 |
 | GET / POST | `/api/users` | 管理员查看账号或通过 `name` 和 `password` 新建用户 |
 | POST | `/api/users/{name}` | 管理员通过 `active` 启停普通用户，或用 `password` 重置其密码 |
@@ -53,8 +53,8 @@ finally { Remove-Item Env:QUARK_TEST_4G }
 | DELETE | `/api/accounts/{kind}` | 移除该网盘的登录态，须先处理该网盘的未完成任务 |
 | POST | `/api/torrent` | 请求体为原始种子字节，最大 4 MiB。返回的 link 用于预览和提交，最多缓存 8 个种子、15 分钟 |
 | POST | `/api/preview` | 返回文件列表、空间、冲突提示以及每个文件的相对路径 relative 和选择标识 key |
-| POST | `/api/jobs` | 提交整个分享，返回文件级任务 ID 列表 |
-| POST | `/api/jobs/selected` | 只提交 selected 中的文件，服务会重新核对文件身份、大小和路径 |
+| POST | `/api/jobs` | 提交整个分享，可选 `connections`，返回文件级任务 ID 列表 |
+| POST | `/api/jobs/selected` | 只提交 `selected` 中的文件，可选 `connections`，服务会重新核对文件身份、大小和路径 |
 | POST | `/api/queue/{action}` | 接收 ids 数组，支持 prioritize、pause、retry、skip、remove、stop_seed，restore 限单项 |
 | POST | `/api/queue-control` | 传入布尔字段 paused，暂停或继续整个队列，重启后仍生效 |
 | GET / HEAD | `/download/{id}/{expiry}/{proof}` | 使用状态接口给出的 download 地址，从 NAS 下载已完成的文件，支持单区间 Range |
@@ -75,6 +75,10 @@ finally { Remove-Item Env:QUARK_TEST_4G }
 
 将 `link` 改成 HTTP(S) 文件链接即可直接使用。预览返回 `provider`、`source_name`、`files` 等字段，非夸克来源的 `free` 为空。任务的 `ranges` 表示是否采用分段，`cloud_copy` 表示是否记录过转存副本。百度转存的 credential 是含 cookie 和 folder_id 的 JSON 字符串，folder_id 为已存在的专用云端绝对路径。其他格式见操作手册。
 
+个人资料返回 `connections`（个人上限）、`max_connections`（站点上限）、`connection_guides`（按来源提供名称、自动值和推荐上下界）和 `source_connections`。保存偏好时，`source_connections` 接受如 `{"quark":3000,"http":8}` 的完整映射。支持 `quark`、`uc`、`ali`、`xunlei`、`baidu`、`http`、`dropbox`、`gdrive`、`ftp`，各值均须为 1 至站点上限间的整数。省略字段保留旧设置，空对象恢复各来源自动值。
+
+预览中每个可调文件的 `connection_cap` 已考虑站点上限、文件大小和已知的分段限制。提交时可用 `connections` 临时覆盖来源偏好，必须在 1 和个人上限之间，BT、电驴和 HLS 不接受该字段。新任务保存入队时的 `requested_connections`。状态接口给出按文件条件计算的 `connection_limit`，传输中还可查看 Gopeed 设置的 `connections` 和中转活跃分段数 `active`。
+
 已完成任务的 `download` 是可由当前登录会话使用的相对链接，`expires` 为过期时间戳，约 15 分钟后失效。链接仅能访问对应的已完成文件，服务重启后失效。请勿记录或公开下载地址。移除任务时保留文件，只清理关联任务记录。 多文件种子以一个任务保存选择范围，完成后返回 `downloads` 列表，每项均有 path、size、url，签名独立绑定文件索引。批量输入由页面逐条预览和分组提交，单条失败不回滚已经加入的其他链接。
 
 ## 实现说明
@@ -92,8 +96,8 @@ finally { Remove-Item Env:QUARK_TEST_4G }
 - `engine.py` 为网盘、直链和流媒体、BT、电驴分配 1 / 3 / 3 / 3 个处理名额。网盘仍按文件串行，其余队列遇到报错会让出名额。调度器跳过单独暂停的项，优先保持在途下载，恢复排在前面的任务不会抢占正在下载的文件。服务崩溃后用已保存的转存任务 ID 或 Gopeed 标签恢复。无法确认写入结果时交给操作者核对，防止重复转存。
 - `relay.py` 给 Gopeed 提供单区间 HTTP Range 中转。夸克使用独立的桌面兼容请求头，夸克凭证只发往夸克域名。其他来源使用独立的请求规则。首字节探测检查响应状态、区间、大小及可用的整文件校验值。换链后若存储服务器给出的 CRC64 发生变化，中转会拒收该分段。
 - `engine.py` 在 Gopeed 完成后分块读取文件，按[阿里云 OSS 整文件 CRC64/XZ 说明](https://help.aliyun.com/zh/oss/user-guide/check-data-transmission-integrity-by-using-crc-64)校验 `x-oss-hash-crc64ecma`。分享已有哈希时保留原校验。CRC64 不提供密码学意义的真实性保证。
-- 大文件使用 [GeZi 输出档](https://github.com/huaotem-bot/GeZi-downloader/blob/v2.4.5/src/GeZi.Core/Support/SpeedTier.cs#L55-L71)的 1024 连接上限。[夸克标准默认值](https://github.com/huaotem-bot/GeZi-downloader/blob/v2.4.5/src/GeZi.DownloadEngine/Planning/DownloadPolicy.cs#L135-L166)为 512。按[原项目的最小分片规则](https://github.com/huaotem-bot/GeZi-downloader/blob/v2.4.5/src/GeZi.DownloadEngine/Planning/ChunkSplitter.cs#L105-L115)限制小文件的连接预算。实际拆分、逐步增加连接及续传由 [Gopeed](https://github.com/GopeedLab/gopeed/blob/v2.0.0/internal/protocol/http/fetcher.go#L1022-L1025)管理。控制台显示已建立且正在转发的分段数，可能低于上限。
-- `gopeed.py` 管理专用 Gopeed 进程、API 认证、目录、文件名、分段数及任务状态。关闭自动解压和自动种子任务。上述 1024 档仅用于夸克。UC 上限 32，阿里和迅雷 8，普通直链和公开单文件 4，百度及不支持分段的来源 1。以上均受本机连接配置和实际文件大小约束。
+- 站点线程上限取 [GeZi 超载档](https://github.com/huaotem-bot/GeZi-downloader/blob/v2.4.5/src/GeZi.Core/Support/SpeedTier.cs#L55-L71)的 3000，夸克自动值维持输出档 1024。[各来源的默认值和建议](../操作手册.md#如何设置线程数)在 `state.py` 中维护。按 [GeZi 最小分片规则](https://github.com/huaotem-bot/GeZi-downloader/blob/v2.4.5/src/GeZi.DownloadEngine/Planning/ChunkSplitter.cs#L105-L115)限制小文件的连接数。实际拆分、逐步增加连接及续传由 [Gopeed](https://github.com/GopeedLab/gopeed/blob/v2.0.0/internal/protocol/http/fetcher.go#L1022-L1025)管理。
+- `gopeed.py` 管理专用 Gopeed 进程、API 认证、目录、文件名、分段数及任务状态。关闭自动解压和自动种子任务。创建分段下载任务时将计算出的上限传给 `opts.extra.connections`。不支持分段的文件使用单连接。
 - `web.py` 和 `ui/` 提供本地控制台与 API，无外部前端依赖。
 
 - `users.py` 和 `auth.py` 管理登录、会话和工作目录。每个站点用户有独立的 Engine、Gopeed 进程、任务库和签名密钥。

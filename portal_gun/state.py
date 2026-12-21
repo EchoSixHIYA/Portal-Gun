@@ -17,7 +17,29 @@ PACKAGE = Path(__file__).resolve().parent
 BASE = PACKAGE.parent
 USER_DIR = "pgusers"  # Reserved under the legacy administrator's download root.
 STAGING = ".nas-incomplete"
-MAX_CONNECTIONS = 1024  # GeZi v2.4.5 output tier
+MAX_CONNECTIONS = 3000  # GeZi Overload is opt-in. Keep automatic Quark downloads at Boost.
+
+
+@dataclass(frozen=True)
+class ConnectionGuide:
+    default: int
+    low: int
+    high: int
+
+
+# Preserve existing automatic choices. Recommendations are tuning ranges, not
+# provider limits. See the operation manual for the reference implementations.
+CONNECTION_GUIDES = {
+    "quark": ConnectionGuide(1024, 256, 512),
+    "uc": ConnectionGuide(32, 64, 256),
+    "ali": ConnectionGuide(8, 8, 64),
+    "xunlei": ConnectionGuide(8, 4, 16),
+    "baidu": ConnectionGuide(1, 1, 4),
+    "http": ConnectionGuide(4, 4, 16),
+    "dropbox": ConnectionGuide(4, 2, 8),
+    "gdrive": ConnectionGuide(4, 2, 8),
+    "ftp": ConnectionGuide(2, 1, 4),
+}
 
 
 class Problem(Exception):
@@ -38,16 +60,37 @@ class Settings:
     seed_ratio: float = 0.0
     relay_limit: int | None = None  # Site-wide ceiling for a user who changes preferences at runtime.
     lan_ip: str = ""
+    source_connections: dict[str, int] = field(default_factory=dict)
 
     @property
     def listen_host(self):
         return "0.0.0.0" if self.lan_ip else "127.0.0.1"
 
-    def connections_for(self, size: int) -> int:
+    def requested_connections(self, kind: str, override: int | None = None) -> int:
+        if kind not in CONNECTION_GUIDES:
+            if override is not None:
+                raise Problem("此协议由 Gopeed 管理并发，不能指定分段线程数")
+            return 0
+        if override is not None:
+            if type(override) is not int or not 1 <= override <= self.connections:
+                raise Problem(f"本次线程数需在 1 到个人上限 {self.connections} 之间")
+            return override
+        return min(self.connections, self.source_connections.get(kind, CONNECTION_GUIDES[kind].default))
+
+    def connections_for(self, size: int, requested: int | None = None) -> int:
         # GeZi's size tiers bound the useful work per file. Gopeed also splits dynamically.
         unit = 512 if size < 8 << 20 else 256 if size < 64 << 20 else 128
         part = unit << 10
-        return min(self.connections, max(1, (size + part - 1) // part))
+        return min(requested or self.connections, self.relay_limit or self.connections,
+                   max(1, (size + part - 1) // part))
+
+    def job_connections(self, job: Job) -> int:
+        if not job.ranges:
+            return 1
+        # Older queue records do not have a snapshot. New tasks retain their
+        # original selection even if the user edits preferences before dispatch.
+        requested = job.requested_connections or self.requested_connections(job.provider)
+        return self.connections_for(job.size, requested)
 
     @classmethod
     def load(cls):
@@ -180,6 +223,7 @@ class Job:
     copy_pending: bool = False
     parts: list[dict] = field(default_factory=list)
     unselected: list[str] = field(default_factory=list)
+    requested_connections: int = 0
 
     def targets(self):
         return [p["path"] for p in self.parts] or [self.path]

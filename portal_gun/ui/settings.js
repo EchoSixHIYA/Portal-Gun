@@ -18,6 +18,7 @@ function setSession(data) {
   $("connections").max = profile.max_connections;
   $("max-connections").textContent = "站点上限 " + profile.max_connections;
   $("cleanup").checked = profile.cleanup;
+  showConnectionPreferences();
   updatePath();
 }
 
@@ -149,12 +150,76 @@ function showDrives() {
   }
 }
 
+function showConnectionPreferences(){
+  const guides=profile.connection_guides;
+  $("source-threads").hidden=!guides;
+  if(!guides)return;
+  const max=profile.max_connections;
+  $("quark-tuning").textContent=max>1024
+    ?"夸克大文件可尝试 512–1024，超载测试可手动调至 "+max+"。"
+    :max>512?"夸克大文件可尝试 512–"+max+"。":"";
+  const rows=[];
+  for(const [kind,guide] of Object.entries(guides)){
+    const row=element("div","thread-row");
+    const input=element("input");
+    input.id="threads-"+kind;input.type="number";input.min=1;input.step=1;
+    input.max=profile.max_connections;input.inputMode="numeric";
+    input.value=profile.source_connections?.[kind]??"";
+    input.dataset.source=kind;
+    const label=element("label","",guide.name);
+    label.htmlFor=input.id;
+    const range=element("span","thread-range",guide.low+"–"+guide.high);
+    range.id="range-"+kind;
+    const effective=element("output");
+    effective.id="effective-"+kind;
+    input.setAttribute("aria-describedby",range.id+" "+effective.id);
+    row.append(label,range,input,effective);rows.push(row);
+  }
+  $("thread-rows").replaceChildren(...rows);
+  updateThreadCaps();
+}
+function updateThreadCaps(){
+  const personal=Number($("connections").value);
+  for(const input of $("thread-rows").querySelectorAll("input")){
+    const kind=input.dataset.source, guide=profile.connection_guides[kind];
+    const cap=Math.min(guide.default,profile.max_connections);
+    input.placeholder=String(cap);
+    const requested=input.value===""?cap:input.valueAsNumber;
+    const out=$("effective-"+kind);
+    const limit=Math.min(personal,requested);
+    const valid=$("connections").validity.valid&&input.validity.valid;
+    out.textContent=valid?String(limit):"—";
+    out.classList.toggle("capped",valid&&requested>personal);
+    out.title=valid&&requested>personal?"已按个人上限调整":"文件支持分段时的线程上限";
+  }
+}
+$("connections").oninput=$("thread-rows").oninput=updateThreadCaps;
+function applyThreadPreset(recommended){
+  for(const input of $("thread-rows").querySelectorAll("input")){
+    const guide=profile.connection_guides[input.dataset.source];
+    input.value=recommended?Math.min(guide.high,profile.max_connections):"";
+  }
+  updateThreadCaps();
+}
+$("thread-recommend").onclick=()=>applyThreadPreset(true);
+$("thread-reset").onclick=()=>applyThreadPreset(false);
+function sourceThreads(){
+  if(!profile.connection_guides)return undefined;
+  const values={};
+  for(const input of $("thread-rows").querySelectorAll("input")){
+    if(input.value!=="")values[input.dataset.source]=input.valueAsNumber;
+  }
+  return values;
+}
+
 $("preferences").onsubmit=event=>{
   event.preventDefault();
   action(async()=>{
     const previous=profile.folder;
     profile=await api("settings",{folder:$("default-folder").value.trim(),
-      connections:Number($("connections").value),cleanup:$("cleanup").checked});
+      connections:Number($("connections").value),source_connections:sourceThreads(),cleanup:$("cleanup").checked});
+    showConnectionPreferences();
+    updateTaskThreads();
     $("default-folder").value=profile.folder;
     if(previous!==profile.folder)useFolder(profile.folder);
     notify("下载偏好已保存");

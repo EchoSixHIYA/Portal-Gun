@@ -1,8 +1,8 @@
 # 复制为 local.toml 后在 NAS 本机修改。变更下载根目录前先完成所有任务。
 root = 'downloads'
 # root = 'D:\Downloads\Portal Gun'
-# 大文件默认采用 GeZi 输出档上限，标准档可填 512。只对新建 Gopeed 任务生效。
-connections = 1024
+# 单文件线程数的站点上限，可填 1–3000。夸克自动按 1024，需在页面手动选择更高的值。
+connections = 3000
 cleanup = true
 port = 19781
 # 填写 NAS 的局域网 IPv4 后，控制台监听 0.0.0.0。请将防火墙入站范围限制到可信子网。

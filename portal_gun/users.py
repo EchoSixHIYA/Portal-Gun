@@ -4,17 +4,19 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import json
 import re
 import secrets
 import socket
 import sqlite3
 import time
 from collections import deque
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from typing import TYPE_CHECKING
 
 from .engine import Engine, FINAL
-from .state import Problem, Store, destination, download_folder, USER_DIR
+from .sources import LABELS
+from .state import CONNECTION_GUIDES, Problem, Store, destination, download_folder, USER_DIR
 
 if TYPE_CHECKING:
     from .login_routes import Attempt
@@ -63,6 +65,8 @@ class Site:
               folder TEXT DEFAULT '', cleanup INTEGER, connections INTEGER
             )
         """)
+        if "source_connections" not in {r["name"] for r in self.db.execute("PRAGMA table_info(users)")}:
+            self.db.execute("ALTER TABLE users ADD COLUMN source_connections TEXT NOT NULL DEFAULT '{}'")
         # An operator may change the admin's Gopeed port between launches.
         if self.db.execute("SELECT 1 FROM users WHERE admin=0 AND go_port IN (?,?)",
                            (cfg.port, cfg.go_port)).fetchone():
@@ -102,6 +106,9 @@ class Site:
         return replace(self.cfg, root=root, state=state, go_port=row["go_port"],
                        cleanup=self.cfg.cleanup if row["cleanup"] is None else bool(row["cleanup"]),
                        connections=min(row["connections"] or self.cfg.connections, self.cfg.connections),
+                       source_connections={k: min(v, self.cfg.connections)
+                                           for k, v in json.loads(row["source_connections"]).items()
+                                           if k in CONNECTION_GUIDES},
                        relay_limit=self.cfg.connections)
 
     @staticmethod
@@ -112,7 +119,9 @@ class Site:
         cfg = self.settings(row)
         return {"name": row["name"], "admin": bool(row["admin"]), "folder": row["folder"],
                 "root": self.display_root(row, cfg), "cleanup": cfg.cleanup, "connections": cfg.connections,
-                "max_connections": self.cfg.connections}
+                "max_connections": self.cfg.connections, "source_connections": cfg.source_connections,
+                "connection_guides": {kind: {"name": LABELS[kind], **asdict(guide)}
+                                      for kind, guide in CONNECTION_GUIDES.items()}}
 
     def pick_port(self):
         used = {self.cfg.port, self.cfg.go_port}
@@ -210,16 +219,25 @@ class Site:
                     self.db.execute("UPDATE users SET active=? WHERE name=? AND admin=0", (int(active), name))
             self.revoke(name)
 
-    def preferences(self, row, folder, cleanup, connections):
+    def preferences(self, row, folder, cleanup, connections, source_connections=None):
         folder = download_folder(self.workspace(row)[0], folder)
         if not 1 <= connections <= self.cfg.connections:
             raise Problem("连接数超出站点允许的范围")
+        if source_connections is not None and any(
+                kind not in CONNECTION_GUIDES or type(value) is not int or not 1 <= value <= self.cfg.connections
+                for kind, value in source_connections.items()):
+            raise Problem("下载来源无效或线程数超出站点上限")
+        # Old console versions omit this field. Only an explicit {} clears it.
+        overrides = json.dumps(source_connections) if source_connections is not None else None
         with self.db:
-            self.db.execute("UPDATE users SET folder=?,cleanup=?,connections=? WHERE name=?",
-                            (folder, int(cleanup), connections, row["name"]))
+            self.db.execute("UPDATE users SET folder=?,cleanup=?,connections=?,"
+                            "source_connections=COALESCE(?,source_connections) WHERE name=?",
+                            (folder, int(cleanup), connections, overrides, row["name"]))
         e = self.workers.get(row["go_port"])
         if e:
             e.cfg.cleanup, e.cfg.connections = cleanup, connections
+            if source_connections is not None:
+                e.cfg.source_connections = dict(source_connections)
         return self.profile(self.account(row["name"]))
 
     async def worker(self, row):

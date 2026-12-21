@@ -85,3 +85,33 @@
  #sections{display:grid;grid-template-columns:1fr 1fr}
  .setting-row .drive-mark{display:none}
 }
+
+#source-threads{margin-top:22px}
+.thread-heading{flex-wrap:wrap;gap:6px}
+.thread-heading>div{display:flex;gap:15px}
+.thread-heading button{min-height:36px}
+.thread-table{margin:12px 0;border:1px solid var(--line);border-radius:11px;overflow:hidden}
+.thread-row{display:grid;grid-template-columns:minmax(90px,1.5fr) 1fr 1fr 1fr;align-items:center;gap:10px;min-height:48px;padding:6px 16px;border-top:1px solid var(--line);font-size:13px}
+.thread-row.thread-head{border-top:0;background:#f5f8fc;font-size:12px;color:#576a86;min-height:36px}
+.thread-row>:last-child{text-align:right}
+.settings-body .thread-row label{margin:0;font-weight:500;font-size:13px;overflow-wrap:anywhere}
+.settings-body .thread-row input[type=number]{width:min(100%,100px);height:34px;font-size:13px;padding:0 9px;border-radius:7px}
+.thread-row output{font-weight:600;color:#2154d9}
+.thread-row output.capped{color:#a05a07}
+.thread-range{color:#5b6d88;font-variant-numeric:tabular-nums}
+#task-threads{background:#f7f9fe;border-top:1px solid var(--line);display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:11px var(--p);font-size:13px}
+.task-input{display:flex;align-items:center;gap:10px}
+.task-input label{font-weight:600}
+#task-connections{background:#fff;height:34px;width:120px;border:1px solid #dbe2ed;border-radius:7px;padding-inline:10px}
+#task-connections:focus{border-color:var(--blue)}
+#task-thread-help{color:#5b6c87;min-width:0;flex:1 1 250px}
+#task-connections:invalid{border-color:#cb5433}
+#job-details{white-space:pre-line}
+@media(max-width:570px){
+ .thread-row{grid-template-columns:minmax(60px,1.12fr) 1fr minmax(52px,1fr) minmax(48px,.9fr);padding:5px 7px;gap:5px;font-size:12px}
+ .settings-body .thread-row label{font-size:12px}
+ .settings-body .thread-row input[type=number]{padding:0 5px;appearance:textfield;font-size:13px}
+ .thread-row input::-webkit-inner-spin-button{appearance:none}
+ #task-threads{gap:6px}
+ #task-thread-help{font-size:12px}
+}

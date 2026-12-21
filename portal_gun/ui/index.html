@@ -106,9 +106,22 @@
           <div class="personal-root"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg><span id="profile-root"></span></div>
           <input id="default-folder" placeholder="例如 电影/纪录片，留空使用个人根目录" maxlength="500">
           <p>填写相对子目录。新建下载时仍可临时更改。</p>
-          <label for="connections">单文件连接上限</label>
-          <div class="connection-input"><input id="connections" type="number" min="1" step="1" required><span id="max-connections"></span></div>
-          <p>实际连接数还会根据文件大小、来源和服务器响应调整。</p>
+          <label for="connections">个人上限（每个文件）</label>
+          <div class="connection-input"><input id="connections" type="number" min="1" step="1" inputmode="numeric" required><span id="max-connections"></span></div>
+          <p>线程数指一个文件的分段连接数。小文件会自动减少连接，不支持分段时使用单连接。</p>
+          <div id="source-threads" hidden>
+            <div class="line thread-heading">
+              <strong>按来源设置</strong>
+              <div><button type="button" id="thread-recommend" class="textbtn">使用推荐上限</button><button type="button" id="thread-reset" class="textbtn">恢复自动</button></div>
+            </div>
+            <p>留空使用灰色默认值。生效值受上方个人上限约束，也可在提交下载时临时指定。</p>
+            <div class="thread-table">
+              <div class="thread-row thread-head"><span>来源</span><span>推荐区间</span><span>自定义</span><span>生效上限</span></div>
+              <div id="thread-rows"></div>
+            </div>
+            <p><span id="quark-tuning"></span>出现限流、掉速或 NAS 负载过高时，先将线程数减半。</p>
+            <p>区间参考 GeZi、Gopeed、aria2 和 rclone。BT、电驴和 M3U8 由各自协议管理。</p>
+          </div>
           <label class="line cleanup-label" for="cleanup">校验后清理夸克转存副本<input type="checkbox" id="cleanup" role="switch"></label>
           <p>只将本次任务创建且校验通过的副本移入夸克回收站。</p>
           <div class="settings-actions"><button class="primary" id="save-settings">保存设置</button></div>
@@ -225,6 +238,12 @@
       <div class="filehead grid tablehead"><input type="checkbox" id="pick-files" aria-label="全选匹配的文件" disabled><span>文件名<span id="source-name"></span></span><span>大小</span><span>类型</span></div>
       <div id="preview-warning" class="hint" hidden></div>
       <div id="file-list" class="list"></div>
+      <div id="task-threads" hidden>
+        <div class="task-input"><label for="task-connections">本次线程</label>
+          <input id="task-connections" type="number" inputmode="numeric" min="1" step="1" placeholder="自动" aria-describedby="task-thread-help">
+        </div>
+        <span id="task-thread-help" role="status"></span>
+      </div>
       <div class="bottom line">
         <div class="selection">已选 <strong id="n-files">0</strong> 个文件 <span class="divider">/</span> <b id="total">0 B</b><button type="button" id="hidden-picks" class="textbtn" hidden></button></div>
         <button class="primary" id="download" disabled><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>下载到 NAS</button>

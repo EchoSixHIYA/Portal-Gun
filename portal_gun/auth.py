@@ -38,6 +38,7 @@ class Folder(Form):
 
 class Preferences(Folder):
     connections: StrictInt
+    source_connections: dict[str, StrictInt] | None = Field(default=None, max_length=16)
     cleanup: StrictBool
 
 
@@ -104,7 +105,8 @@ def add_routes(app, site):
 
     @app.post("/api/settings")
     async def settings(request: Request, data: Preferences):
-        return site.preferences(request.state.user, data.folder, data.cleanup, data.connections)
+        return site.preferences(request.state.user, data.folder, data.cleanup, data.connections,
+                                data.source_connections)
 
     @app.get("/api/users")
     async def users():

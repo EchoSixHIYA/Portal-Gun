@@ -8,7 +8,7 @@ from typing import Annotated
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool, StrictInt
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import APP_NAME, hls
@@ -39,7 +39,11 @@ class Share(BaseModel):
     folder: str | None = Field(default=None, max_length=500)
 
 
-class Selection(Share):
+class Submission(Share):
+    connections: StrictInt | None = Field(default=None, ge=1)
+
+
+class Selection(Submission):
     selected: list[Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]] = Field(min_length=1, max_length=5000)
 
 
@@ -252,12 +256,14 @@ def application(cfg, token=None, engine=None, *, login_transport=None):
         return await request.state.engine.submit(data.link, data.code, folder(request, data), True)
 
     @app.post("/api/jobs")
-    async def submit(request: Request, data: Share):
-        return await request.state.engine.submit(data.link, data.code, folder(request, data))
+    async def submit(request: Request, data: Submission):
+        return await request.state.engine.submit(data.link, data.code, folder(request, data),
+                                                 connections=data.connections)
 
     @app.post("/api/jobs/selected")
     async def selected(request: Request, data: Selection):
-        return await request.state.engine.submit(data.link, data.code, folder(request, data), selected=data.selected)
+        return await request.state.engine.submit(data.link, data.code, folder(request, data),
+                                                 selected=data.selected, connections=data.connections)
 
     @app.post("/api/queue/{action}")
     async def queue(request: Request, action: str, data: Batch):

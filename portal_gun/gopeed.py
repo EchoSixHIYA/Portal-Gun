@@ -10,7 +10,6 @@ import subprocess
 import httpx
 
 from .state import Problem
-from .sources import CONNECTIONS
 
 
 def limit_outgoing(process, kib):
@@ -136,8 +135,7 @@ class Gopeed:
             self.bandwidth_job = None
 
     async def create(self, job, dest, url):
-        limit = min(self.cfg.connections_for(job.size), CONNECTIONS.get(job.provider, self.cfg.connections))
-        extra = {"connections": limit if job.ranges else 1, "autoTorrent": False, "autoExtract": False}
+        extra = {"connections": self.cfg.job_connections(job), "autoTorrent": False, "autoExtract": False}
         # OSS CRC64/XZ is verified by the queue after Gopeed closes the file.
         if job.checksum and not job.checksum.startswith("crc64:"):
             algo, digest = job.checksum.split(":")

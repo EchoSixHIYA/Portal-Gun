@@ -90,7 +90,7 @@ class Engine:
         self.http_watches = {}
         self.quark = Quark(self.store.get("cookie"), self.persist)
         self.relay = Relay(self.store, cfg, self.quark)
-        self.sources = self.relay.sources = Sources(self.store)
+        self.sources = self.relay.sources = Sources(self.store, pool_limit=cfg.relay_limit or cfg.connections)
         self.control = asyncio.Lock()
         self.quark_scan = asyncio.Lock()
         self.worker = None
@@ -102,6 +102,9 @@ class Engine:
 
     def public_job(self, job):
         data = job.public()
+        if job.provider not in NATIVE and job.requested_connections:
+            data["requested_connections"] = job.requested_connections
+            data["connection_limit"] = self.cfg.job_connections(job)
         data["restorable"] = self.restorable(job)
         data["processing"] = job.id in self.inflight
         data["source_name"] = LABELS.get(job.provider, job.provider)
@@ -235,8 +238,9 @@ class Engine:
             await old.close()
             return {"removed": True}
 
-    async def submit(self, text, password, folder, preview=False, *, selected=None):
+    async def submit(self, text, password, folder, preview=False, *, selected=None, connections=None):
         kind, sid, code, start = classify(text, password)
+        requested = self.cfg.requested_connections(kind, connections)
         directory = download_folder(self.cfg.root, folder)
         wanted = None if selected is None else set(selected)
         if wanted is not None and (not wanted or len(wanted) != len(selected)):
@@ -291,6 +295,10 @@ class Engine:
                 listing.append(dict(key=key, path=path, relative=f["path"], size=f["size"],
                                     segments=f.get("segments", 0)))
                 if preview:
+                    if kind not in NATIVE:
+                        # Personal settings may change between preview and submission.
+                        cap = self.cfg.connections_for(f["size"], self.cfg.relay_limit)
+                        listing[-1]["connection_cap"] = cap if f.get("ranges", True) else 1
                     continue
                 if kind in NATIVE:
                     parts.append(dict(path=path, relative=f["path"], size=f["size"], index=f.get("index", 0)))
@@ -299,7 +307,8 @@ class Engine:
                 if kind != "quark":
                     source.append(f.get("version", ""))
                 jobs.append(Job(path=path, size=f["size"], owner=uid, checksum=f["checksum"],
-                    provider=kind, ranges=f.get("ranges", True), source=seal(json.dumps(source)),
+                    provider=kind, ranges=f.get("ranges", True), requested_connections=requested,
+                    source=seal(json.dumps(source)),
                     root=str(self.cfg.root), cleanup=kind == "quark" and self.cfg.cleanup))
             if wanted:
                 raise Problem("所选文件或账号已变化，或服务已重启。请重新解析后选择")

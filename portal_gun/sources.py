@@ -23,8 +23,6 @@ LABELS = {"quark": "夸克网盘", **{k: v.name for k, v in DRIVES.items()},
           "bt": "BT / 磁力", "ed2k": "电驴", "ftp": "FTP", "hls": "M3U8",
           "http": "HTTP", "dropbox": "Dropbox", "gdrive": "Google Drive"}
 PUBLIC = {"http", "gdrive", "dropbox"}
-CONNECTIONS = {"uc": 32, "ali": 8, "xunlei": 8, "baidu": 1, "http": 4, "dropbox": 4, "gdrive": 4,
-               "ftp": 2}
 
 
 def classify(text, password=""):
@@ -138,9 +136,9 @@ def credential(kind, raw, transfer=False):
 
 
 class Sources:
-    def __init__(self, store, api_transport=None, file_transport=None):
+    def __init__(self, store, api_transport=None, file_transport=None, *, pool_limit=64):
         self.store = store
-        self.files = WebFiles(file_transport)
+        self.files = WebFiles(file_transport, pool_limit=pool_limit)
         self.api_transport = api_transport
 
     def auth(self, kind):

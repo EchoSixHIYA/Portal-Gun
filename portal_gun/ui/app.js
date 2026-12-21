@@ -421,7 +421,10 @@ function previewWarnings(warnings){
 function present(share,r,folder){
   if(!r.files.length)throw Error("没有可下载的文件");
   if(!r.files.every(f=>f.key&&f.relative)) throw Error("请重启 NAS 下载服务后重新解析");
-  model.share={...share,provider:r.provider};model.files=r.files;model.tree=tree(r.files);
+  $("task-connections").value="";
+  model.share={...share,provider:r.provider};
+  model.files=r.files.map(f=>({...f,provider:f.provider||r.provider}));
+  model.tree=tree(model.files);
   $("source-name").textContent=r.source_name||"夸克网盘";
   model.chosen.clear();model.closed.clear();
   if(!share.groups&&r.files.length===1)model.chosen.add(r.files[0].key);
@@ -503,7 +506,7 @@ $("batch-form").onsubmit=e=>{
       groups.push({link:rows[i],index:i,provider:r.provider});
       warnings.push(...r.warnings.map(s=>prefix+" "+s));
       for(const f of r.files)files.push({...f,relative:prefix+" · "+r.source_name.replaceAll("/","／")+"/"+f.relative,
-                                        key:i+"-"+f.key,original:f.key,group:i});
+                                        key:i+"-"+f.key,original:f.key,group:i,provider:r.provider});
     });
     warnings.unshift(...sourceWarnings);
     if(!files.length)throw Error(warnings.join("　")||"没有可用文件");
@@ -515,6 +518,9 @@ $("batch-form").onsubmit=e=>{
 $("download").onclick=()=>action(async()=>{
   const selected=[...model.chosen],share=model.share,folder=model.folder;
   if(!share||!selected.length)return;
+  const input=$("task-connections");
+  if(!input.parentElement.hidden&&!input.reportValidity())return;
+  const override=input.valueAsNumber;
   const groups=share.groups||[{...share,index:undefined}];
   const chosen=model.files.filter(f=>model.chosen.has(f.key)),failed=[],ids=[];
   let count=0;
@@ -522,7 +528,8 @@ $("download").onclick=()=>action(async()=>{
     const items=chosen.filter(f=>f.group===group.index);
     if(!items.length)continue;
     try{
-      const r=await api("jobs/selected",{link:group.link,code:group.code||"",folder,
+      const connections=profile.connection_guides?.[group.provider]&&Number.isInteger(override)?override:undefined;
+      const r=await api("jobs/selected",{link:group.link,code:group.code||"",folder,connections,
                                          selected:items.map(f=>f.original||f.key)});
       ids.push(...r.ids);count+=items.length;
       if(model.share===share)toggle(model.chosen,items.map(f=>f.key),false);
@@ -549,8 +556,47 @@ $("download").onclick=()=>action(async()=>{
   if(failed.length)notify(ids.length?summary+"，未提交的文件已保留勾选":failed[0],true);
   else notify(summary+(model.held?"，队列暂停中":""));
 },$("download"),"提交中…");
+function updateTaskThreads(){
+  const input=$("task-connections"),panel=$("task-threads");
+  const guides=profile?.connection_guides;
+  panel.hidden=!guides||!model.files.length;
+  if(panel.hidden)return;
+  const files=model.chosen.size?model.files.filter(f=>model.chosen.has(f.key)):model.files;
+  const items=files.filter(f=>guides[f.provider]);
+  const help=$("task-thread-help");
+  input.parentElement.hidden=!items.length;
+  if(!items.length){
+    help.textContent="此类任务由 Gopeed 管理并发，无需指定分段线程。";
+    return;
+  }
+  const kinds=new Set(items.map(f=>f.provider)), kind=items[0].provider;
+  const guide=guides[kind];
+  const auto=k=>Math.min(profile.connections,profile.source_connections?.[k]??guides[k].default);
+  input.max=profile.connections;
+  input.placeholder=kinds.size===1?"自动 "+auto(kind):"按来源";
+  if(!input.validity.valid){
+    help.textContent="请输入 1–"+input.max+" 的整数，留空使用下载偏好。"
+      +(input.validity.rangeOverflow&&profile.connections<profile.max_connections?"可在下载偏好中提高个人上限。":"");
+    return;
+  }
+  let low=Infinity, high=0;
+  for(const f of items){
+    const limit=Math.min(input.valueAsNumber||auto(f.provider),f.connection_cap??profile.connections);
+    low=Math.min(low,limit);high=Math.max(high,limit);
+  }
+  const expected=low===high?String(high):low+"–"+high;
+  const note=kinds.size===1?guide.name+" 推荐 "+guide.low+"–"+guide.high:"多来源 · 留空按各自偏好";
+  const lower=items.some(f=>(input.valueAsNumber||auto(f.provider))>(f.connection_cap??Infinity));
+  const advice=high>1024?" · 超载模式，留意限流与 NAS 负载":
+    input.valueAsNumber&&items.some(f=>Math.min(input.valueAsNumber,f.connection_cap??Infinity)>guides[f.provider].high)
+      ?" · 超出推荐区间，掉速时请降低线程数":"";
+  help.textContent=note+" · 单文件预计上限 "+expected+(lower?"（文件大小或分段限制）":"")+advice
+    +(files.length!==items.length?" · 跳过不适用的协议":"");
+}
+$("task-connections").oninput=updateTaskThreads;
 let fileBoxes=[],matchedFiles=[];
 function fileSummary(){
+  updateTaskThreads();
   const count=model.chosen.size;
   $("n-files").textContent=count;
   const bytes=model.files.reduce((n,f)=>n+(model.chosen.has(f.key)?f.size:0),0);
@@ -714,6 +760,11 @@ function updateDetails(j){
   const bytes=j.phase==="done"?j.size:j.progress;
   $("job-details").textContent=(j.source_name||"夸克网盘")+" · "+statusLabel(j)+" · "+size(bytes)+" / "+(j.size?size(j.size):"大小待定")
     +(j.ranges===false?" · 单连接，不支持续传":"");
+  if(j.requested_connections){
+    const limit=j.connections||j.connection_limit;
+    $("job-details").textContent+="\n请求 "+j.requested_connections+" 线程 · "+(j.gid?"提交上限 ":"预计上限 ")+limit
+      +(j.active!=null?" · 正在传输 "+j.active+" 段":"");
+  }
   if(j.peers!==undefined)$("job-details").textContent+="\n已连接 "+j.peers+" / "+j.total_peers+" 个节点"+
     (j.seeders==null?"":"，其中 "+j.seeders+" 个做种")+"\n上传 "+size(j.upload_speed)+"/s · 累计 "+size(j.uploaded)+
     (j.provider==="bt"?" · 分享率 "+Number(j.ratio||0).toFixed(2):"");

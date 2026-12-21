@@ -54,11 +54,12 @@ async def addresses(host, port):
 
 
 class PublicTransport(httpx.AsyncBaseTransport):
-    def __init__(self):
+    def __init__(self, pool_limit=64):
+        self.pool_limit = max(64, pool_limit)
         # An IP alone cannot identify the TLS origin. Give each host its own pool.
         self.pools = {}
         self.unpooled = httpx.AsyncHTTPTransport(trust_env=False, limits=httpx.Limits(
-            max_connections=64, max_keepalive_connections=0))
+            max_connections=self.pool_limit, max_keepalive_connections=0))
         self.preferred = {}
 
     def pool(self, host):
@@ -66,7 +67,7 @@ class PublicTransport(httpx.AsyncBaseTransport):
             if len(self.pools) >= 32:
                 return self.unpooled
             self.pools[host] = httpx.AsyncHTTPTransport(trust_env=False, limits=httpx.Limits(
-                max_connections=64, max_keepalive_connections=4, keepalive_expiry=30))
+                max_connections=self.pool_limit, max_keepalive_connections=4, keepalive_expiry=30))
         return self.pools[host]
 
     async def handle_async_request(self, request):
@@ -129,8 +130,8 @@ async def check_byte(resp):
 
 
 class WebFiles:
-    def __init__(self, transport=None):
-        self.http = httpx.AsyncClient(transport=transport or PublicTransport(), trust_env=False,
+    def __init__(self, transport=None, *, pool_limit=64):
+        self.http = httpx.AsyncClient(transport=transport or PublicTransport(pool_limit), trust_env=False,
                                       timeout=httpx.Timeout(60, connect=6))
 
     async def open(self, address, value, headers_for=None, version=""):

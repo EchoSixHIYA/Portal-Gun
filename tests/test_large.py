@@ -24,11 +24,14 @@ def test_connection_budget(monkeypatch, tmp_path):
     assert cfg.connections_for(4 << 20) == 8
     assert cfg.connections_for(32 << 20) == 128
     assert cfg.connections_for(64 << 20) == 512
-    assert cfg.connections_for(5 << 30) == 1024
+    assert cfg.connections_for(5 << 30) == 3000
+    assert cfg.connections_for(5 << 30, cfg.requested_connections("quark")) == 1024
     file = tmp_path / "local.toml"
     file.write_text("connections = 512")
     assert Settings.load().connections_for(5 << 30) == 512
-    for value in ("0", "1025", "true", "1.5"):
+    file.write_text("connections = 3000")
+    assert Settings.load().connections == 3000
+    for value in ("0", "3001", "true", "1.5"):
         file.write_text(f"connections = {value}")
         with pytest.raises(Problem):
             Settings.load()

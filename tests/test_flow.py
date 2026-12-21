@@ -120,6 +120,7 @@ async def fake_engine(tmp_path):
 @pytest.mark.asyncio
 async def test_gopeed_download(tmp_path):
     e, cloud = await fake_engine(tmp_path)
+    e.cfg.connections = 4
     app = application(e.cfg, "test-key", e)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=e.cfg.port,
                                             access_log=False, log_level="warning"))
@@ -148,7 +149,7 @@ async def test_gopeed_download(tmp_path):
             body = {"link": "https://pan.quark.cn/s/ab12345678cd?pwd=1234", "folder": "电视剧"}
             preview = (await c.post("/api/preview", json=body)).json()
             assert len(preview["files"]) == 2 and not cloud.copies
-            submission = (await c.post("/api/jobs", json=body)).json()
+            submission = (await c.post("/api/jobs", json={**body, "connections": 2})).json()
             assert len(submission["ids"]) == 2
             for _ in range(200):
                 r = await c.get("/api/status")
@@ -160,7 +161,7 @@ async def test_gopeed_download(tmp_path):
             for j in jobs:
                 if j["gid"]:
                     details = await e.go.task(j["gid"])
-                    print(j["phase"], details["status"], details["meta"]["opts"], cloud.cdn_hits[:4])
+                    assert details["meta"]["opts"]["extra"]["connections"] == j["connection_limit"] == 2
                     assert "synthetic-session" not in str(details) and "dl.quark.cn" not in str(details)
                 assert j["phase"] == "done", (jobs, cloud.requests, cloud.cdn_hits)
                 assert (e.cfg.root / j["path"]).read_bytes() == DATA
