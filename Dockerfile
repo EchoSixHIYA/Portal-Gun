@@ -25,8 +25,8 @@ COPY --from=packages --chown=10001:10001 /volumes/ /
 WORKDIR /app
 COPY LICENSE .
 COPY portal_gun/ portal_gun/
-USER 10001:10001
+# The isolated entry point drops privileges before accessing either volume.
 VOLUME ["/data", "/downloads"]
 EXPOSE 19781
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 CMD ["python", "-c", "import http.client; c=http.client.HTTPConnection('127.0.0.1',19781,timeout=4); c.request('GET','/api/auth/session'); assert c.getresponse().status==200"]
-ENTRYPOINT ["python", "-m", "portal_gun", "--headless"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 CMD ["python", "-I", "-S", "-c", "import http.client; c=http.client.HTTPConnection('127.0.0.1',19781,timeout=4); c.request('GET','/api/auth/session'); assert c.getresponse().status==200"]
+ENTRYPOINT ["python", "-I", "-S", "/app/portal_gun/container_entry.py"]

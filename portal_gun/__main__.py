@@ -28,6 +28,9 @@ async def run():
     origin = cfg.public_url or f"http://{host}:{cfg.port}"
     url = origin + "/" + (f"#{key}" if setup else "")
     with socket.socket() as sock:
+        if os.name == "posix":
+            # Rebind after a quick restart while old TCP connections are in TIME_WAIT.
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind((cfg.listen_host, cfg.port))
         server = uvicorn.Server(uvicorn.Config(app, access_log=False, proxy_headers=False,
                                                 log_level="warning", timeout_graceful_shutdown=15))

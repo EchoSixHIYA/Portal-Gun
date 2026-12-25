@@ -1,8 +1,9 @@
 services:
   portal-gun:
-    image: portal-gun:arm64
+    image: portal-gun:arm64-nas
     platform: linux/arm64
     build: .
+    user: "${PUID:-10001}:${PGID:-10001}"
     restart: unless-stopped
     stop_grace_period: 40s
     security_opt:

@@ -40,8 +40,16 @@ docker compose exec portal-gun cat /data/setup-url
 From a source checkout, use `docker compose up -d --build` instead of loading an archive, then run the last command once the service is ready. Keep the one-time URL private. Open it in full to create the local administrator. The setup file is then removed.
 
 - Portal Gun listens on `0.0.0.0:19781` inside the container. Compose publishes to host loopback by default. For a trusted LAN, set `PORTAL_BIND` to the NAS’s private IP and `PORTAL_PUBLIC_URL` to the actual browser origin, such as `http://192.168.1.10:19781`. Put these in `.env` beside the Compose file and run `docker compose up -d` after changes. Use plain HTTP only on a trusted network.
-- Persist `/data` for accounts and credentials and `/downloads` for files. If you bind host directories, give UID and GID `10001:10001` write access. The container reads `/data/local.toml` with a fixed internal port and download root. Keep Gopeed ports private. Windows process upload limits do not apply on Linux. Set any egress limit on the host.
+- Persist `/data` for accounts and credentials and `/downloads` for files. Use separate writable directories and restrict access to `/data`. The container reads `/data/local.toml` with a fixed internal port and download root. Keep Gopeed ports private. Windows process upload limits do not apply on Linux. Set any egress limit on the host.
 - First startup generates `/data/portal.key`. Protect and back up the whole volume including this key. Alternatively, mount a private Fernet key file before first launch and set the container’s `PORTAL_KEY_FILE` to its path. Keep this key stable and out of the image. For Windows DPAPI users, start with a new volume and reconnect drives.
+
+### Create a container in a NAS control panel
+
+1. When upgrading, stop the old container, keep its data and key, and recreate it from the new image. Mount two separate read-write directories, such as `PortalGun/config` at `/data` and `PortalGun/downloads` at `/downloads`.
+2. Use bridge networking. Forward an available TCP port on the NAS to container port `19781`. Set `PORTAL_PUBLIC_URL` to the browser URL including the NAS port. Keep the default command and leave privileged mode off.
+3. Keep the NAS-provided `PUID` and `PGID` or enter the nonzero numeric IDs of a user and group with access to both directories. The image checks `PUID/PGID`, `USER_ID/GROUP_ID`, then `UID/GID` and defaults to `10001:10001`. The launcher switches identity before accessing the mounts. An explicit non-root runtime user takes priority. With the supplied Compose file, set `PUID` and `PGID` in `.env` to select the runtime user.
+4. Check the UID/GID in the startup log. On first launch, run `cat /data/setup-url` in the container terminal and open the full link to create an administrator. Existing accounts can sign in directly.
+5. If you see `Permission denied`, verify that the logged user can traverse both directories, create and remove files and access existing data. The image preserves ownership and permissions. Grant access in the NAS control panel. You can leave `local.toml` absent.
 
 ## OpenID Connect sign-in
 

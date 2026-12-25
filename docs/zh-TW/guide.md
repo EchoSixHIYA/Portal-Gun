@@ -36,8 +36,16 @@ docker compose exec portal-gun cat /data/setup-url
 若要從原始碼建置，請改用 `docker compose up -d --build`，服務就緒後再執行最後一行。首次啟動的完整網址僅儲存在資料卷內，請妥善保管。建立本機管理員後，程式會移除該檔案。
 
 - 容器內監聽 `0.0.0.0:19781`。Compose 預設只開放主機的回送位址。如需區域網路直接存取，將 `PORTAL_BIND` 設為 NAS 的內網 IP，`PORTAL_PUBLIC_URL` 設為瀏覽器實際存取的站台網址，例如 `http://192.168.1.10:19781`。可將這些變數寫入 Compose 同目錄下的 `.env`，變更後執行 `docker compose up -d`。請僅在可信網路使用明文 HTTP。
-- 帳號與憑證儲存在 `/data`，下載檔案儲存在 `/downloads`。掛載主機目錄時，請授予容器使用者 `10001:10001` 讀寫權限。容器讀取 `/data/local.toml`，內部連接埠與下載根目錄固定。無須開放 Gopeed 連接埠。Windows 行程上傳限速不適用於 Linux，需要時請在主機設定。
+- 帳號與憑證儲存在 `/data`，下載檔案儲存在 `/downloads`。請使用兩個獨立的可讀寫目錄，並限制其他人存取 `/data`。容器讀取 `/data/local.toml`，內部連接埠與下載根目錄固定。無須開放 Gopeed 連接埠。Windows 行程上傳限速不適用於 Linux，需要時請在主機設定。
 - 首次啟動自動產生 `/data/portal.key`。請保護整個資料卷並連同金鑰一起備份。也可以在首次啟動前掛載獨立的 Fernet 金鑰檔，設定容器內的 `PORTAL_KEY_FILE` 指向該檔案。請勿更換金鑰或將金鑰放入映像檔。Windows DPAPI 憑證無法直接移轉，請使用新的資料卷並重新綁定雲端硬碟。
+
+### 透過 NAS 圖形介面建立容器
+
+1. 升級時先停止舊容器，保留原有資料和金鑰，用新映像檔重建容器。將兩個不同的資料夾分別以讀寫方式掛載到 `/data` 和 `/downloads`，例如 `PortalGun/config` 和 `PortalGun/downloads`。
+2. 選用橋接模式，將 NAS 可用的 TCP 連接埠對應到容器的 `19781`。將 `PORTAL_PUBLIC_URL` 設為瀏覽器實際使用的網址，含 NAS 端連接埠。保留預設啟動命令，關閉特權模式。
+3. 沿用 NAS 填入的 `PUID` 與 `PGID`，或填入有權存取兩個目錄的使用者與群組的非零數字 ID。映像檔依序辨識 `PUID/PGID`、`USER_ID/GROUP_ID`、`UID/GID`，預設使用 `10001:10001`。啟動程式會先切換身分再存取掛載目錄。明確指定的非 root 執行身分優先。使用隨附的 Compose 時，可在 `.env` 設定 `PUID` 與 `PGID`。
+4. 啟動後查看日誌中的 UID/GID。首次在容器終端執行 `cat /data/setup-url`，透過完整連結建立管理員。已有帳號可直接登入。
+5. 若出現 `Permission denied`，請確認日誌中的身分能進入兩個目錄、建立及刪除檔案、讀寫既有資料。容器不會自動變更擁有者或權限。請在 NAS 上授權，無須手動建立 `local.toml`。
 
 ## OpenID Connect 登入
 
