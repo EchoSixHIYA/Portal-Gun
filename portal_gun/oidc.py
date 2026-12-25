@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hmac
 import json
 import os
@@ -20,6 +21,8 @@ from fastapi import Request, Response
 from fastapi.responses import RedirectResponse
 from joserfc import jwt
 from joserfc.jwk import KeySet
+from nacl.exceptions import CryptoError
+from nacl.public import Box, PrivateKey, PublicKey
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool
 
@@ -40,6 +43,40 @@ class Preferences(BaseModel):
     allow_new: StrictBool = True
     prompt_login: StrictBool = False
     redirect: str = Field(default="", max_length=1024)
+
+
+class Upload(BaseModel):
+    sender: str = Field(max_length=44)
+    nonce: str = Field(max_length=32)
+    ciphertext: str = Field(max_length=49152, repr=False)
+
+
+class Submission(Preferences):
+    secret_box: Upload | None = None
+
+    def unpack(self, session, allow_plain):
+        data = Preferences(**self.model_dump(exclude={"secret_box"}))
+        if self.secret_box is None:
+            if data.secret.get_secret_value() and not allow_plain:
+                raise Problem("当前连接不能明文提交密钥，请刷新页面或使用 HTTPS")
+            return data
+        if not session.oidc_upload or data.secret.get_secret_value():
+            raise Problem("密钥上传会话已变化，请刷新后重试")
+        upload = self.secret_box
+        try:
+            sender = PublicKey(base64.b64decode(upload.sender, validate=True))
+            box = Box(session.oidc_upload, sender)
+            raw = box.decrypt(base64.b64decode(upload.ciphertext, validate=True),
+                              base64.b64decode(upload.nonce, validate=True))
+            # A submission belongs to exactly one issuer and client.
+            values = json.loads(raw)
+            if (not isinstance(values, list) or len(values) != 3 or values[:2] != [data.issuer, data.client]
+                    or not isinstance(values[2], str) or not 0 < len(values[2]) <= 4096):
+                raise ValueError
+            data.secret = SecretStr(values[2])
+        except (CryptoError, ValueError, TypeError, RecursionError):
+            raise Problem("无法确认此密钥所属的登录配置，请刷新后重试") from None
+        return data
 
 
 def https_url(value):
@@ -209,20 +246,37 @@ def install(app, site, transport=None):
         if config:
             app.state.oidc = Login(config, transport)
 
-    def settings():
-        return {**prefs.model_dump(exclude={"secret"}), "has_secret": bool(prefs.secret.get_secret_value()),
+    def settings(session):
+        if session.oidc_upload is None:
+            session.oidc_upload = PrivateKey.generate()
+        public = base64.b64encode(bytes(session.oidc_upload.public_key)).decode("ascii")
+        return {"upload_key": public, **prefs.model_dump(exclude={"secret"}), "has_secret": bool(prefs.secret.get_secret_value()),
+                "redirect": prefs.redirect or origin + CALLBACK,
                 "callback": origin + CALLBACK, "ready": app.state.oidc is not None}
 
     @app.get("/api/admin/oidc")
-    async def read():
-        return settings()
+    async def read(request: Request):
+        return settings(request.state.session)
 
     @app.post("/api/admin/oidc")
-    async def save(data: Preferences):
+    async def save(request: Request, submission: Submission):
         nonlocal prefs
-        if not data.secret.get_secret_value() and (data.issuer, data.client) == (prefs.issuer, prefs.client):
+        session = request.state.session
+        current = request.headers.get("origin", str(request.base_url).rstrip("/"))
+        local = request.url.hostname in {"localhost", "127.0.0.1"}
+        data = submission.unpack(session, local or current.startswith("https://"))
+        if data.enabled and current != origin:
+            raise Problem("请从配置的站点地址启用 OpenID 登录，也可以先保存未启用的配置")
+        if data.secret.get_secret_value() and (not data.issuer or not data.client):
+            raise Problem("请同时填写签发方地址和 Client ID，再保存密钥")
+        if not data.secret.get_secret_value() and prefs.secret.get_secret_value():
+            if (data.issuer, data.client) != (prefs.issuer, prefs.client):
+                raise Problem("更换签发方或 Client ID 后请重新填写密钥")
             data.secret = prefs.secret
-        if not data.redirect:
+        # A default draft callback follows public_url when HTTPS is configured later.
+        if not data.enabled and data.redirect == origin + CALLBACK:
+            data.redirect = ""
+        elif data.enabled and not data.redirect:
             data.redirect = origin + CALLBACK
         config = Config.load(origin, data)
         record = data.model_dump(exclude={"secret"})
@@ -231,7 +285,8 @@ def install(app, site, transport=None):
             site.db.execute("INSERT OR REPLACE INTO site_settings VALUES ('oidc',?)", (seal(json.dumps(record)),))
         prefs = data
         app.state.oidc = Login(config, transport) if config else None
-        return settings()
+        session.oidc_upload = None
+        return settings(session)
 
     @app.post("/api/auth/oidc/start")
     async def start(request: Request, response: Response):

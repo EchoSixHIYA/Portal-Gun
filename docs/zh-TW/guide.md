@@ -51,7 +51,9 @@ docker compose exec portal-gun cat /data/setup-url
 
 預設使用本機帳號。管理員可在「设置 → 登录方式」設定一個身分提供者。此功能只用於登入 Portal Gun，各使用者仍需自行授權雲端硬碟。
 
-1. 確認使用者實際存取的站台網址。非本機環境必須使用 HTTPS。Windows 在 `local.toml` 設定 `public_url = 'https://downloads.example.org'`，容器使用 `PORTAL_PUBLIC_URL`。請替換為實際網址，不含路徑。重新啟動後透過該網址登入。反向代理應保留原始 Host 及非預設連接埠，避免記錄回呼查詢參數。僅本機測試可使用 HTTP 回送位址。
+若仍在內網透過 HTTP 測試，可先填寫 Issuer、Client ID 和 Client Secret，點選「保存配置」。瀏覽器會在提交前加密密鑰，但 HTTP 無法驗證網頁來源，請僅在可信的內網操作。設定 HTTPS 後，預設回呼網址會隨站台網址更新。核對回呼後勾選「启用 OpenID Connect」，密鑰留空即可沿用。自訂回呼網址須手動核對並更新。
+
+1. 啟用前，確認使用者實際存取的站台網址。除本機測試外，OpenID 登入需要 HTTPS。Windows 在 `local.toml` 設定 `public_url = 'https://downloads.example.org'`，容器使用 `PORTAL_PUBLIC_URL`。請替換為實際網址，不含路徑。重新啟動後透過該網址登入。反向代理應保留原始 Host 及非預設連接埠，避免記錄回呼查詢參數。僅本機測試可使用 HTTP 回送位址。
 2. 勾選「启用 OpenID Connect」，向身分提供者登記頁面顯示的完整回呼網址，例如 `https://downloads.example.org/auth/oidc/callback`。如有固定查詢參數，也必須完全相符。請為本站登記專用應用程式並選擇允許的使用者。填寫按鈕文字、Issuer、Client ID 和 Client Secret。僅管理員能修改設定。密鑰加密儲存且不會回傳。變更 Issuer 或 Client ID 時需要重新填寫。
 3. 授權範圍可選擇「仅用户标识」（`openid`）或「基本资料」（`openid profile`），後者會讀取 UserInfo 並比對 `sub`。可要求每次重新驗證身分。初次使用可允許自動建立一般使用者，之後可限制為已關聯的帳號。儲存後立即生效，舊的待授權請求會失效。
 4. 使用獨立的瀏覽器工作階段試用登入按鈕。首次登入會建立獨立的一般使用者，以 `(iss, sub)` 關聯。相同名稱不會合併，也不會自動授予管理權限。可在「用户管理」中停用帳號。登出只會結束本站工作階段。本機管理員仍可用密碼登入。

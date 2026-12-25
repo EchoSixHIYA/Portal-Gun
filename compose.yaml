@@ -1,6 +1,6 @@
 services:
   portal-gun:
-    image: portal-gun:arm64-nas
+    image: portal-gun:arm64-nas-2
     platform: linux/arm64
     build: .
     user: "${PUID:-10001}:${PGID:-10001}"

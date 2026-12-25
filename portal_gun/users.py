@@ -11,7 +11,7 @@ import socket
 import sqlite3
 import time
 from collections import deque
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from .engine import Engine, FINAL
@@ -19,6 +19,7 @@ from .sources import LABELS
 from .state import CONNECTION_GUIDES, Problem, Store, destination, download_folder, USER_DIR
 
 if TYPE_CHECKING:
+    from nacl.public import PrivateKey
     from .login_routes import Attempt
 
 LIFETIME = 12 * 3600
@@ -50,6 +51,7 @@ class Session:
     expiry: float
     download_key: bytes
     login: Attempt | None = None
+    oidc_upload: PrivateKey | None = field(default=None, repr=False)
 
 
 class Site:

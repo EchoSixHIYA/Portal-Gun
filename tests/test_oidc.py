@@ -1,6 +1,7 @@
 """Exercise the confidential OIDC flow with a local signer and no live provider."""
 import base64
 import hashlib
+import json
 import time
 from urllib.parse import parse_qs, urlsplit
 
@@ -8,6 +9,7 @@ import httpx
 import pytest
 from joserfc import jwt
 from joserfc.jwk import RSAKey
+from nacl.public import Box, PrivateKey, PublicKey
 
 from portal_gun.web import application
 from signin import sign_in
@@ -166,5 +168,63 @@ async def test_reject_invalid_callback_and_tokens(tmp_path):
             assert (await guest.get(await provider.start(guest))).headers["location"] == "/?login=failed"
             assert (await guest.get(SESSION)).json()["user"] is None
             assert len(app.state.site.list_users()) == 1
+    finally:
+        await app.state.site.close()
+
+
+def seal_for_admin(key, prefs):
+    sender = PrivateKey.generate()
+    box = Box(sender, PublicKey(base64.b64decode(key)))
+    payload = json.dumps([prefs["issuer"], prefs["client"], prefs["secret"]]).encode()
+    encrypted = box.encrypt(payload)
+    return {"sender": base64.b64encode(bytes(sender.public_key)).decode(),
+            "nonce": base64.b64encode(encrypted.nonce).decode(),
+            "ciphertext": base64.b64encode(encrypted.ciphertext).decode()}
+
+
+@pytest.mark.asyncio
+async def test_lan_draft_then_https_activation(tmp_path):
+    cfg = config(tmp_path)
+    cfg.public_url = lan = "http://nas.example.test:33871"
+    app = application(cfg, "key")
+    try:
+        async with httpx.AsyncClient(base_url=lan, transport=httpx.ASGITransport(app=app),
+                                     headers={"Origin": lan}) as admin:
+            await sign_in(admin, "key")
+            meta = (await admin.get(ADMIN)).json()
+            assert (await admin.get("/tweetnacl-1.0.3.min.js")).status_code == 200
+            payload = dict(PREFS, redirect=meta["callback"], enabled=False)
+            assert (await admin.post(ADMIN, json=payload)).status_code == 400
+            upload = seal_for_admin(meta["upload_key"], payload)
+            del payload["secret"]
+            payload["secret_box"] = upload
+            for change in ({"enabled": True}, {"client": "wrong"}, {"issuer": ISSUER + "/other"},
+                           {"secret_box": dict(upload, ciphertext="invalid")}):
+                bad = await admin.post(ADMIN, json={**payload, **change})
+                assert bad.status_code == 400 and PREFS["secret"] not in bad.text
+            saved = await admin.post(ADMIN, json=payload)
+            assert saved.status_code == 200 and saved.json()["has_secret"]
+            assert PREFS["secret"] not in saved.text and "secret_box" not in saved.json()
+            assert not saved.json()["ready"] and app.state.oidc is None
+            assert (await admin.post(ADMIN, json=payload)).status_code == 400
+            del payload["secret_box"]
+            assert (await admin.post(ADMIN, json={**payload, "client": "changed"})).status_code == 400
+            assert (await admin.post(ADMIN, json=payload)).json()["has_secret"]
+    finally:
+        await app.state.site.close()
+
+    assert PREFS["secret"].encode() not in (cfg.state / "users.sqlite3").read_bytes()
+    cfg.public_url = ORIGIN
+    app = application(cfg)
+    try:
+        async with client(app) as admin, client(app) as guest:
+            await sign_in(admin)
+            meta = (await admin.get(ADMIN)).json()
+            assert meta["redirect"] == ORIGIN + "/auth/oidc/callback"
+            assert meta["has_secret"] and "oidc" not in (await guest.get(SESSION)).json()
+            payload.update(enabled=True, redirect=meta["redirect"])
+            assert (await admin.post(ADMIN, json=payload)).json()["ready"]
+            assert app.state.oidc.config.secret == PREFS["secret"]
+            assert (await guest.get(SESSION)).json()["oidc"] == PREFS["label"]
     finally:
         await app.state.site.close()

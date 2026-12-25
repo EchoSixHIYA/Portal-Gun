@@ -140,6 +140,10 @@ def application(cfg, token=None, engine=None, *, login_transport=None, oidc_tran
     async def settings_script():
         return FileResponse(STATIC / "settings.js", media_type="text/javascript")
 
+    @app.get("/tweetnacl-1.0.3.min.js")
+    async def secret_upload_script():
+        return FileResponse(STATIC / "tweetnacl-1.0.3.min.js", media_type="text/javascript")
+
     @app.get("/settings.css")
     async def settings_css():
         return FileResponse(STATIC / "settings.css", media_type="text/css")

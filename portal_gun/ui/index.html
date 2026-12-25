@@ -147,10 +147,11 @@
       </section>
       <section id="oidc" hidden>
         <h2>登录方式</h2>
-        <p>保留站点账号登录，并可接入一个 OpenID Connect 身份提供方。保存后立即生效。</p>
-        <form id="oidc-form" autocomplete="off">
+        <p>本地账号始终可以登录。可先保存身份提供方的配置，再启用 OpenID Connect。</p>
+        <form id="oidc-form" autocomplete="off" hidden>
           <label class="oidc-option"><input id="oidc-enabled" type="checkbox">启用 OpenID Connect</label>
           <p id="oidc-status" role="status"></p>
+          <a id="oidc-site" hidden>前往站点设置 ↗</a>
           <fieldset id="oidc-fields">
             <label for="oidc-label">登录按钮文字</label>
             <input id="oidc-label" maxlength="42" required>
@@ -159,13 +160,13 @@
             <p>填写签发方提供的完整地址，支持租户路径。服务端将自动发现授权、换码和公钥端点。</p>
             <label for="oidc-redirect">回调地址（Redirect URI）</label>
             <input id="oidc-redirect" type="url" maxlength="1024" required>
-            <p>将此地址原样登记到身份提供方。可附加固定查询参数。</p>
+            <p id="oidc-redirect-help"></p>
             <button id="oidc-default" class="textbtn" type="button">恢复站点回调地址</button>
             <label for="oidc-client">Client ID</label>
             <input id="oidc-client" maxlength="512" required spellcheck="false">
             <label for="oidc-secret">Client Secret</label>
-            <input id="oidc-secret" type="password" maxlength="4096" autocomplete="new-password">
-            <p>密钥加密保存在服务端，保存后不回显。更换签发方或 Client ID 时请重新填写。</p>
+            <input id="oidc-secret" type="password" maxlength="4096" autocomplete="new-password" aria-describedby="oidc-secret-help" spellcheck="false">
+            <p id="oidc-secret-help" role="status"></p>
             <label for="oidc-scope">授权范围</label>
             <select id="oidc-scope"><option value="openid">仅用户标识 · openid</option><option value="openid profile">基本资料 · openid profile</option></select>
             <label class="oidc-option"><input id="oidc-new" type="checkbox">首次登录时创建普通用户</label>

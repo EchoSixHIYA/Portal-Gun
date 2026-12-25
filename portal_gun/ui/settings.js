@@ -160,43 +160,93 @@ function showOIDC(data){
   loginConfig=data;
   for(const key of ["issuer","client","label","redirect","scope"]) $("oidc-"+key).value=data[key];
   $("oidc-secret").value="";
-  $("oidc-secret").placeholder=data.has_secret?"已保存，留空沿用":"请输入客户端密钥";
-  $("oidc-enabled").checked=data.enabled;
+  $("oidc-enabled").checked=data.enabled && data.ready!==false;
   $("oidc-new").checked=data.allow_new;
   $("oidc-prompt").checked=data.prompt_login;
   $("oidc-form").hidden=false;
   syncOIDC();
 }
+
 function syncOIDC(){
-  const enabled=$("oidc-enabled").checked;
-  $("oidc-fields").disabled=!enabled;
   const callback=new URL(loginConfig.callback);
   const local=["localhost","127.0.0.1"].includes(callback.hostname);
   const other=callback.origin!==location.origin;
-  const warning=(callback.protocol!=="https:"&&!local) || (local&&other);
-  const msg=warning?"局域网登录请先为下载站配置 HTTPS 和 public_url。本机开发可用回环地址。":
-    other?"请从 "+callback.origin+" 打开下载站进行登录。":
-    loginConfig.enabled&&!loginConfig.ready?"回调地址已变化，请恢复站点回调地址并重新保存。":
-    enabled?"用户确认授权后返回本站，站点不会接收身份提供方的登录密码。":"目前仅使用站点账号登录。";
-  $("oidc-status").textContent=msg;
-  $("oidc-save").disabled=enabled&&(warning||other);
-  $("oidc-secret").disabled=warning||other;
-  $("oidc-status").classList.toggle("attention",warning||other||(loginConfig.enabled&&!loginConfig.ready));
+  const insecure=callback.protocol!=="https:"&&!local;
+  const toggle=$("oidc-enabled");
+  // Keep the settings editable while activation is unavailable.
+  toggle.disabled=(insecure||other) && !loginConfig.ready;
+  const enabled=toggle.checked;
+  const message=insecure || (local && other)
+    ?"当前可保存配置。启用前请为下载站配置 HTTPS，将 PORTAL_PUBLIC_URL（Windows 为 public_url）设为实际 HTTPS 地址，重启后从该地址登录。"
+    :other?"当前地址与站点地址不同。请从 "+callback.origin+" 打开设置后启用。"
+    :loginConfig.enabled&&!loginConfig.ready?"站点地址已变化，请核对回调地址并重新启用。"
+    :enabled?"保存后，用户可选择本地账号或 OpenID 登录。"
+    :loginConfig.ready?"保存后将关闭 OpenID 登录，已保存的配置仍会保留。"
+    :"当前仅使用站点账号登录，保存配置不会启用 OpenID。";
+  $("oidc-status").textContent=message;
+  $("oidc-redirect-help").textContent=insecure||(local&&other)
+    ?"先保留默认值。配置 HTTPS 并重启后，默认回调会随站点地址更新，届时再登记。"
+    :"将此地址原样登记到身份提供方。可附加固定查询参数。";
+  $("oidc-status").classList.toggle("attention",insecure||other||(loginConfig.enabled&&!loginConfig.ready));
+  $("oidc-site").hidden=!(other && callback.protocol==="https:");
+  $("oidc-site").href=callback.origin+"/settings?view=oidc";
+  for(const key of ["issuer","client","redirect"]) $("oidc-"+key).required=enabled;
+  $("oidc-save").textContent=enabled?"保存并启用":loginConfig.ready?"保存并停用":"保存配置";
+  syncSecret();
+}
+
+function syncSecret(){
+  const secret=$("oidc-secret"), help=$("oidc-secret-help");
+  const changed=loginConfig.has_secret && ($("oidc-client").value.trim()!==loginConfig.client ||
+    $("oidc-issuer").value.trim()!==loginConfig.issuer);
+  const keep=loginConfig.has_secret && !changed;
+  secret.placeholder=keep?"已保存，留空沿用":"请输入客户端密钥";
+  secret.required=changed || ($("oidc-enabled").checked && !keep);
+  const lan=location.protocol==="http:"&&!["localhost","127.0.0.1"].includes(location.hostname);
+  help.classList.toggle("attention",changed || lan);
+  help.textContent=(changed?"签发方或 Client ID 已变更，请重新填写密钥。":
+    keep?"密钥已加密保存。留空沿用，输入新值可替换。":"密钥加密保存后不回显。")+
+    (lan?" 仅在可信内网填写，建议使用 HTTPS。":"");
 }
 $("oidc-enabled").onchange=syncOIDC;
+$("oidc-issuer").oninput=$("oidc-client").oninput=syncSecret;
 $("oidc-default").onclick=()=>{$("oidc-redirect").value=loginConfig.callback;};
-$("oidc-form").onsubmit=event=>{
+
+async function sealSecret(key, issuer, client, secret){
+  // Use the bundled NaCl implementation even on LAN HTTP, where SubtleCrypto is unavailable.
+  await import("/tweetnacl-1.0.3.min.js");
+  const box=window.nacl.box;
+  const pair=box.keyPair();
+  const nonce=window.nacl.randomBytes(box.nonceLength);
+  const receiver=Uint8Array.from(atob(key), c=>c.charCodeAt(0));
+  const clear=new TextEncoder().encode(JSON.stringify([issuer,client,secret]));
+  const encode=bytes=>btoa(String.fromCharCode(...bytes));
+  try {
+    return {sender:encode(pair.publicKey),nonce:encode(nonce),
+      ciphertext:encode(box(clear,nonce,receiver,pair.secretKey))};
+  } finally {
+    pair.secretKey.fill(0);
+    clear.fill(0);
+  }
+}
+
+$("oidc-form").onsubmit=async event=>{
   event.preventDefault();
-  action(async()=>{
+  await action(async()=>{
     const body={enabled:$("oidc-enabled").checked,allow_new:$("oidc-new").checked,prompt_login:$("oidc-prompt").checked};
-    for(const key of ["issuer","client","label","redirect","scope","secret"])body[key]=$("oidc-"+key).value;
-    if(!body.enabled){
-      for(const key of ["issuer","client","label","redirect","scope","allow_new","prompt_login"])body[key]=loginConfig[key];
-      body.secret="";
+    for(const key of ["issuer","client","label","redirect","scope"])body[key]=$("oidc-"+key).value.trim();
+    const secret=$("oidc-secret").value;
+    if(secret){
+      if(!body.issuer||!body.client)throw Error("请同时填写签发方地址和 Client ID，再保存密钥");
+      if(!loginConfig.upload_key)throw Error("密钥上传组件尚未就绪，请确认已更新并重启服务");
+      try{body.secret_box=await sealSecret(loginConfig.upload_key,body.issuer,body.client,secret);}
+      catch{throw Error("密钥未提交，请刷新页面并重试");}
     }
-    showOIDC(await api("admin/oidc",body));
-    notify("登录方式已保存");
+    const saved=await api("admin/oidc",body);
+    showOIDC(saved);
+    notify(saved.ready?"登录方式已保存并启用":"配置已保存，OpenID 登录未启用");
   },$("oidc-save"),"保存中…");
+  syncOIDC();
 };
 function settingRow(name,description,mark,kind="") {
   const row = element("div","setting-row"), info = element("div");
