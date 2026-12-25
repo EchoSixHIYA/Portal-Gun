@@ -169,26 +169,27 @@ function showOIDC(data){
 
 function syncOIDC(){
   const callback=new URL(loginConfig.callback);
-  const local=["localhost","127.0.0.1"].includes(callback.hostname);
+  const mode=loginConfig.callback_mode;
   const other=callback.origin!==location.origin;
-  const insecure=callback.protocol!=="https:"&&!local;
+  const blocked=mode==="blocked";
   const toggle=$("oidc-enabled");
-  // Keep the settings editable while activation is unavailable.
-  toggle.disabled=(insecure||other) && !loginConfig.ready;
+  // Keep drafts editable, and let the administrator turn off a stale configuration.
+  toggle.disabled=(blocked||other) && !loginConfig.ready;
   const enabled=toggle.checked;
-  const message=insecure || (local && other)
-    ?"当前可保存配置。启用前请为下载站配置 HTTPS，将 PORTAL_PUBLIC_URL（Windows 为 public_url）设为实际 HTTPS 地址，重启后从该地址登录。"
-    :other?"当前地址与站点地址不同。请从 "+callback.origin+" 打开设置后启用。"
-    :loginConfig.enabled&&!loginConfig.ready?"站点地址已变化，请核对回调地址并重新启用。"
+  const message=other
+    ?"请从 "+callback.origin+" 打开设置后启用。若地址有误，请修改 PORTAL_PUBLIC_URL（Windows 为 public_url）并重启。"
+    :blocked?"此 HTTP 站点未解析到内网。请使用内网 IP、仅解析到内网的主机名或 HTTPS 地址。"
+    :loginConfig.enabled&&!loginConfig.ready?"请核对站点地址及回调地址，再重新启用。"
+    :loginConfig.ready&&!enabled?"保存后将关闭 OpenID 登录，已保存的配置仍会保留。"
+    :mode==="lan"?"可在可信内网使用 HTTP 登录。请确认身份提供方允许下方的回调地址。"
     :enabled?"保存后，用户可选择本地账号或 OpenID 登录。"
-    :loginConfig.ready?"保存后将关闭 OpenID 登录，已保存的配置仍会保留。"
     :"当前仅使用站点账号登录，保存配置不会启用 OpenID。";
   $("oidc-status").textContent=message;
-  $("oidc-redirect-help").textContent=insecure||(local&&other)
-    ?"先保留默认值。配置 HTTPS 并重启后，默认回调会随站点地址更新，届时再登记。"
+  $("oidc-redirect-help").textContent=mode==="lan"
+    ?"在身份提供方登记完整地址，包括 NAS 对外端口。若对方只接受 HTTPS，请使用下载站的 HTTPS 地址。"
     :"将此地址原样登记到身份提供方。可附加固定查询参数。";
-  $("oidc-status").classList.toggle("attention",insecure||other||(loginConfig.enabled&&!loginConfig.ready));
-  $("oidc-site").hidden=!(other && callback.protocol==="https:");
+  $("oidc-status").classList.toggle("attention",blocked||other||(loginConfig.enabled&&!loginConfig.ready));
+  $("oidc-site").hidden=!(other && (mode==="https"||mode==="lan"));
   $("oidc-site").href=callback.origin+"/settings?view=oidc";
   for(const key of ["issuer","client","redirect"]) $("oidc-"+key).required=enabled;
   $("oidc-save").textContent=enabled?"保存并启用":loginConfig.ready?"保存并停用":"保存配置";
@@ -202,11 +203,9 @@ function syncSecret(){
   const keep=loginConfig.has_secret && !changed;
   secret.placeholder=keep?"已保存，留空沿用":"请输入客户端密钥";
   secret.required=changed || ($("oidc-enabled").checked && !keep);
-  const lan=location.protocol==="http:"&&!["localhost","127.0.0.1"].includes(location.hostname);
-  help.classList.toggle("attention",changed || lan);
+  help.classList.toggle("attention",changed);
   help.textContent=(changed?"签发方或 Client ID 已变更，请重新填写密钥。":
-    keep?"密钥已加密保存。留空沿用，输入新值可替换。":"密钥加密保存后不回显。")+
-    (lan?" 仅在可信内网填写，建议使用 HTTPS。":"");
+    keep?"密钥已加密保存。留空沿用，输入新值可替换。":"密钥加密保存后不回显。");
 }
 $("oidc-enabled").onchange=syncOIDC;
 $("oidc-issuer").oninput=$("oidc-client").oninput=syncSecret;

@@ -51,9 +51,11 @@ docker compose exec portal-gun cat /data/setup-url
 
 預設使用本機帳號。管理員可在「设置 → 登录方式」設定一個身分提供者。此功能只用於登入 Portal Gun，各使用者仍需自行授權雲端硬碟。
 
-若仍在內網透過 HTTP 測試，可先填寫 Issuer、Client ID 和 Client Secret，點選「保存配置」。瀏覽器會在提交前加密密鑰，但 HTTP 無法驗證網頁來源，請僅在可信的內網操作。設定 HTTPS 後，預設回呼網址會隨站台網址更新。核對回呼後勾選「启用 OpenID Connect」，密鑰留空即可沿用。自訂回呼網址須手動核對並更新。
+在可信的內網中，Portal Gun 允許透過 HTTP 啟用 OpenID 登入。站台須使用私有 IPv4 位址（`10.x.x.x`、`172.16.x.x` 至 `172.31.x.x` 或 `192.168.x.x`），或在伺服器端只解析為內網位址的主機名稱。身分提供者也須接受這個 HTTP 回呼。若對方僅允許本機回送位址使用 HTTP，請為下載站設定 HTTPS 反向代理。簽發方與權杖交換等端點仍使用 HTTPS。
 
-1. 啟用前，確認使用者實際存取的站台網址。除本機測試外，OpenID 登入需要 HTTPS。Windows 在 `local.toml` 設定 `public_url = 'https://downloads.example.org'`，容器使用 `PORTAL_PUBLIC_URL`。請替換為實際網址，不含路徑。重新啟動後透過該網址登入。反向代理應保留原始 Host 及非預設連接埠，避免記錄回呼查詢參數。僅本機測試可使用 HTTP 回送位址。
+HTTP 無法保護授權碼和登入工作階段，請勿將此連接埠轉發至公網。可先填寫 Issuer、Client ID 和 Client Secret，點選「保存配置」。啟用時密鑰留空即可沿用，變更站台網址後請重新核對回呼。
+
+1. 使用瀏覽器實際存取的網址，包含 NAS 對外連接埠。例如容器對應 `33871 → 19781`，可設定 `PORTAL_PUBLIC_URL=http://192.168.1.10:33871`，回呼為 `http://192.168.1.10:33871/auth/oidc/callback`。請替換為實際網址。Windows 直連預設使用 `lan_ip` 和站台連接埠，也可在 `local.toml` 指定 `public_url`。變更後重新啟動，透過該網址登入。反向代理應保留原始 Host 及非預設連接埠，避免記錄回呼查詢參數。
 2. 勾選「启用 OpenID Connect」，向身分提供者登記頁面顯示的完整回呼網址，例如 `https://downloads.example.org/auth/oidc/callback`。如有固定查詢參數，也必須完全相符。請為本站登記專用應用程式並選擇允許的使用者。填寫按鈕文字、Issuer、Client ID 和 Client Secret。僅管理員能修改設定。密鑰加密儲存且不會回傳。變更 Issuer 或 Client ID 時需要重新填寫。
 3. 授權範圍可選擇「仅用户标识」（`openid`）或「基本资料」（`openid profile`），後者會讀取 UserInfo 並比對 `sub`。可要求每次重新驗證身分。初次使用可允許自動建立一般使用者，之後可限制為已關聯的帳號。儲存後立即生效，舊的待授權請求會失效。
 4. 使用獨立的瀏覽器工作階段試用登入按鈕。首次登入會建立獨立的一般使用者，以 `(iss, sub)` 關聯。相同名稱不會合併，也不會自動授予管理權限。可在「用户管理」中停用帳號。登出只會結束本站工作階段。本機管理員仍可用密碼登入。

@@ -4,9 +4,11 @@ from __future__ import annotations
 import asyncio
 import base64
 import hmac
+import ipaddress
 import json
 import os
 import secrets
+import socket
 import ssl
 import time
 from dataclasses import dataclass, field
@@ -30,6 +32,41 @@ from .state import Problem, seal, unseal
 
 CALLBACK = "/auth/oidc/callback"
 TTL = 300
+LAN_NETWORKS = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")))
+
+
+def lan_address(address):
+    ip = ipaddress.ip_address(address)
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return any(ip in net for net in LAN_NETWORKS)
+
+
+def callback_mode(origin):
+    """Classify only the operator-configured site, never a redirect or an incoming Host."""
+    site = urlsplit(origin)
+    if site.scheme == "https":
+        return "https"
+    if site.scheme != "http" or not site.hostname:
+        return "blocked"
+    if site.hostname in {"127.0.0.1", "localhost"}:
+        return "loopback"
+    try:
+        private = lan_address(site.hostname)
+    except ValueError:
+        try:
+            results = socket.getaddrinfo(site.hostname, None, type=socket.SOCK_STREAM)
+            private = bool(results) and all(lan_address(row[4][0]) for row in results)
+        except (ValueError, OSError):
+            return "blocked"
+    return "lan" if private else "blocked"
+
+
+async def current_mode(origin):
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(callback_mode, origin), 3)
+    except TimeoutError:
+        return "blocked"
 
 
 class Preferences(BaseModel):
@@ -100,7 +137,7 @@ class Config:
     prompt_login: bool
 
     @classmethod
-    def load(cls, origin, pref):
+    def load(cls, origin, pref, *, mode=None):
         if not pref.enabled:
             return None
         secret = pref.secret.get_secret_value()
@@ -110,10 +147,9 @@ class Config:
             https_url(pref.issuer)
         except ValueError:
             raise Problem("Issuer 必须是可信的 HTTPS 地址，可包含租户路径，不含查询或片段") from None
+        if (mode or callback_mode(origin)) == "blocked":
+            raise Problem("HTTP 回调需要内网 IP 或仅解析到内网的站点域名，请检查 public_url")
         try:
-            u = urlsplit(origin)
-            if u.scheme != "https" and not (u.scheme == "http" and u.hostname in {"127.0.0.1", "localhost"}):
-                raise ValueError
             redirect = pref.redirect or origin + CALLBACK
             if redirect.split("?", 1)[0] != origin + CALLBACK or "#" in redirect or not redirect.isascii() or any(c.isspace() for c in redirect):
                 raise ValueError
@@ -121,7 +157,7 @@ class Config:
             if any(k in {"state", "code", "iss", "error", "error_description"} for k, _ in fixed):
                 raise ValueError
         except ValueError:
-            raise Problem("回调必须匹配站点 public_url 和回调路径。仅本机允许 HTTP，可附固定查询参数") from None
+            raise Problem("回调必须匹配站点 public_url 和回调路径，可附固定查询参数") from None
         return cls(origin, pref.issuer, pref.client, secret, redirect, pref.scope, pref.label,
                    pref.allow_new, pref.prompt_login)
 
@@ -144,6 +180,13 @@ class Login:
         self.cookie = ("__Host-" if self.secure else "") + "portal_oidc"
 
     def matches(self, request):
+        if not self.secure:
+            try:
+                peer = request.client.host if request.client else ""
+                if not (ipaddress.ip_address(peer).is_loopback or lan_address(peer)):
+                    return False
+            except ValueError:
+                return False
         return request.headers.get("host", "").lower() == urlsplit(self.config.origin).netloc.lower()
 
     def client(self):
@@ -246,17 +289,17 @@ def install(app, site, transport=None):
         if config:
             app.state.oidc = Login(config, transport)
 
-    def settings(session):
+    def settings(session, mode):
         if session.oidc_upload is None:
             session.oidc_upload = PrivateKey.generate()
         public = base64.b64encode(bytes(session.oidc_upload.public_key)).decode("ascii")
         return {"upload_key": public, **prefs.model_dump(exclude={"secret"}), "has_secret": bool(prefs.secret.get_secret_value()),
                 "redirect": prefs.redirect or origin + CALLBACK,
-                "callback": origin + CALLBACK, "ready": app.state.oidc is not None}
+                "callback": origin + CALLBACK, "callback_mode": mode, "ready": app.state.oidc is not None}
 
     @app.get("/api/admin/oidc")
     async def read(request: Request):
-        return settings(request.state.session)
+        return settings(request.state.session, await current_mode(origin))
 
     @app.post("/api/admin/oidc")
     async def save(request: Request, submission: Submission):
@@ -264,6 +307,7 @@ def install(app, site, transport=None):
         session = request.state.session
         current = request.headers.get("origin", str(request.base_url).rstrip("/"))
         local = request.url.hostname in {"localhost", "127.0.0.1"}
+        mode = await current_mode(origin)
         data = submission.unpack(session, local or current.startswith("https://"))
         if data.enabled and current != origin:
             raise Problem("请从配置的站点地址启用 OpenID 登录，也可以先保存未启用的配置")
@@ -273,12 +317,12 @@ def install(app, site, transport=None):
             if (data.issuer, data.client) != (prefs.issuer, prefs.client):
                 raise Problem("更换签发方或 Client ID 后请重新填写密钥")
             data.secret = prefs.secret
-        # A default draft callback follows public_url when HTTPS is configured later.
+        # A draft using the default callback follows any change of site URL.
         if not data.enabled and data.redirect == origin + CALLBACK:
             data.redirect = ""
         elif data.enabled and not data.redirect:
             data.redirect = origin + CALLBACK
-        config = Config.load(origin, data)
+        config = Config.load(origin, data, mode=mode)
         record = data.model_dump(exclude={"secret"})
         record["secret"] = data.secret.get_secret_value()
         with site.db:
@@ -286,7 +330,7 @@ def install(app, site, transport=None):
         prefs = data
         app.state.oidc = Login(config, transport) if config else None
         session.oidc_upload = None
-        return settings(session)
+        return settings(session, mode)
 
     @app.post("/api/auth/oidc/start")
     async def start(request: Request, response: Response):
@@ -294,6 +338,8 @@ def install(app, site, transport=None):
         if (not login or site.empty() or request.state.session or not login.matches(request)
                 or request.headers.get("origin") != login.config.origin):
             raise Problem("请从已配置的站点地址发起 OpenID 登录")
+        if not login.secure and await current_mode(origin) == "blocked":
+            raise Problem("当前 HTTP 站点未解析到内网，请联系管理员检查站点地址")
         try:
             return await login.start(response)
         except Exception:

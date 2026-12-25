@@ -11,6 +11,7 @@ from joserfc import jwt
 from joserfc.jwk import RSAKey
 from nacl.public import Box, PrivateKey, PublicKey
 
+from portal_gun.oidc import callback_mode
 from portal_gun.web import application
 from signin import sign_in
 from test_users import config
@@ -25,7 +26,8 @@ SESSION = "/api/auth/session"
 
 
 class Provider:
-    def __init__(self):
+    def __init__(self, callback=CALLBACK):
+        self.callback = callback
         self.key = RSAKey.generate_key(2048, parameters={"kid": "demo"})
         self.subject = "unique-123"
         self.change = {}
@@ -44,7 +46,7 @@ class Provider:
             assert request.headers["authorization"] == "Basic " + basic
             form = parse_qs(request.content.decode())
             assert form["code"] == ["single-use"] and form["grant_type"] == ["authorization_code"]
-            assert form["redirect_uri"] == [CALLBACK]
+            assert form["redirect_uri"] == [self.callback]
             verifier = form["code_verifier"][0].encode()
             challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier).digest()).rstrip(b"=").decode()
             assert challenge == self.query["code_challenge"][0]
@@ -67,10 +69,10 @@ class Provider:
         assert "only-in-backend" not in result.text
         target = urlsplit(result.json()["url"])
         self.query = q = parse_qs(target.query)
-        assert q["response_type"] == ["code"] and q["redirect_uri"] == [CALLBACK]
+        assert q["response_type"] == ["code"] and q["redirect_uri"] == [self.callback]
         assert q["code_challenge_method"] == ["S256"]
         assert q["prompt"] == ["login"] and q["nonce"] and q["state"]
-        return CALLBACK + "&state=" + q["state"][0] + "&code=single-use"
+        return self.callback + "&state=" + q["state"][0] + "&code=single-use"
 
 
 def client(app):
@@ -183,15 +185,16 @@ def seal_for_admin(key, prefs):
 
 
 @pytest.mark.asyncio
-async def test_lan_draft_then_https_activation(tmp_path):
+async def test_public_http_draft_then_https_activation(tmp_path):
     cfg = config(tmp_path)
-    cfg.public_url = lan = "http://nas.example.test:33871"
+    cfg.public_url = site = "http://203.0.113.8:33871"
     app = application(cfg, "key")
     try:
-        async with httpx.AsyncClient(base_url=lan, transport=httpx.ASGITransport(app=app),
-                                     headers={"Origin": lan}) as admin:
+        async with httpx.AsyncClient(base_url=site, transport=httpx.ASGITransport(app=app),
+                                     headers={"Origin": site}) as admin:
             await sign_in(admin, "key")
             meta = (await admin.get(ADMIN)).json()
+            assert meta["callback_mode"] == "blocked"
             assert (await admin.get("/tweetnacl-1.0.3.min.js")).status_code == 200
             payload = dict(PREFS, redirect=meta["callback"], enabled=False)
             assert (await admin.post(ADMIN, json=payload)).status_code == 400
@@ -226,5 +229,63 @@ async def test_lan_draft_then_https_activation(tmp_path):
             assert (await admin.post(ADMIN, json=payload)).json()["ready"]
             assert app.state.oidc.config.secret == PREFS["secret"]
             assert (await guest.get(SESSION)).json()["oidc"] == PREFS["label"]
+    finally:
+        await app.state.site.close()
+
+
+def test_callback_address_policy(monkeypatch):
+    for addr in ("10.23.45.6", "172.16.0.1", "172.31.255.252", "192.168.11.3"):
+        assert callback_mode("http://" + addr + ":33871") == "lan"
+    for addr in ("0.0.0.0", "172.32.1.2", "169.254.1.1", "203.0.113.5", "192.0.2.8"):
+        assert callback_mode("http://" + addr) == "blocked"
+    assert callback_mode("http://localhost:19781") == "loopback"
+    assert callback_mode("https://portal.example.test") == "https"
+    records = []
+    monkeypatch.setattr("portal_gun.oidc.socket.getaddrinfo", lambda *args, **kwargs: records)
+    assert callback_mode("http://nas.example.test") == "blocked"
+    records.append((0, 0, 0, "", ("192.168.50.5", 0)))
+    assert callback_mode("http://nas.example.test") == "lan"
+    records.append((0, 0, 0, "", ("203.0.113.5", 0)))
+    assert callback_mode("http://nas.example.test") == "blocked"
+
+
+@pytest.mark.asyncio
+async def test_lan_http_activation_and_sign_in(tmp_path):
+    cfg = config(tmp_path)
+    cfg.public_url = origin = "http://10.23.45.6:33871"
+    callback = origin + "/auth/oidc/callback?app=portal"
+    provider = Provider(callback)
+    app = application(cfg, "key", oidc_transport=httpx.MockTransport(provider))
+
+    def browser(peer="192.168.50.5"):
+        return httpx.AsyncClient(base_url=origin, headers={"Origin": origin},
+                                 transport=httpx.ASGITransport(app=app, client=(peer, 32500)))
+
+    try:
+        async with browser() as admin:
+            await sign_in(admin, "key")
+            meta = (await admin.get(ADMIN)).json()
+            assert meta["callback_mode"] == "lan" and meta["callback"] == callback.split("?")[0]
+            payload = dict(PREFS, redirect=callback, secret_box=seal_for_admin(meta["upload_key"], PREFS))
+            del payload["secret"]
+            wrong = callback.replace(":33871", ":19781")
+            assert (await admin.post(ADMIN, json=dict(payload, redirect=wrong))).status_code == 400
+            saved = await admin.post(ADMIN, json=payload)
+            assert saved.status_code == 200 and saved.json()["ready"]
+    finally:
+        await app.state.site.close()
+
+    app = application(cfg, oidc_transport=httpx.MockTransport(provider))
+    try:
+        async with browser() as guest, browser("203.0.113.8") as outside:
+            assert "oidc" not in (await outside.get(SESSION)).json()
+            assert (await outside.post("/api/auth/oidc/start")).status_code == 400
+            assert (await guest.get(SESSION)).json()["oidc"] == PREFS["label"]
+            url = await provider.start(guest)
+            result = await guest.get(url)
+            assert result.headers["location"] == "/" and "Secure" not in result.headers["set-cookie"]
+            session = (await guest.get(SESSION)).json()
+            assert session["user"]["oidc"] and not session["user"]["admin"]
+            assert (await guest.get(url)).headers["location"] == "/?login=expired"
     finally:
         await app.state.site.close()
