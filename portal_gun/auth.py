@@ -1,5 +1,6 @@
 """Portal Gun identity and personal settings. Provider credentials stay in each Engine."""
 import hmac
+from urllib.parse import urlsplit
 
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
@@ -51,11 +52,15 @@ async def authorize(site, request):
     if not path.startswith("/api/"):
         return None
     origin = request.headers.get("origin")
-    if origin and origin != str(request.base_url).rstrip("/"):
+    expected = str(request.base_url).rstrip("/")
+    public = site.cfg.public_url
+    if public and request.headers.get("host", "").lower() == urlsplit(public).netloc.lower():
+        expected = public
+    if origin and origin != expected:
         return error("不允许跨站访问", 403)
     session = site.session(request)
     request.state.session = session
-    if path in ("/api/auth/setup", "/api/auth/login", "/api/auth/session"):
+    if path in ("/api/auth/oidc/start", "/api/auth/setup", "/api/auth/login", "/api/auth/session"):
         return None
     if not session or not hmac.compare_digest(session.csrf.encode(), request.headers.get("x-portal-session", "").encode()):
         return error("登录已过期，请重新登录", 401)
@@ -63,7 +68,7 @@ async def authorize(site, request):
     if not row or not row["active"]:
         return error("账号不可用，请重新登录", 401)
     request.state.user = row
-    if path == "/api/users" or path.startswith("/api/users/"):
+    if path in {"/api/users", "/api/admin/oidc"} or path.startswith("/api/users/"):
         if not row["admin"]:
             return error("仅管理员可以管理用户", 403)
     elif not path.startswith("/api/auth/") and path not in {"/api/settings", "/api/settings/folder"}:
@@ -74,7 +79,11 @@ async def authorize(site, request):
 def add_routes(app, site):
     @app.get("/api/auth/session")
     async def current(request: Request):
-        return site.session_data(request.state.session)
+        data = site.session_data(request.state.session)
+        login = getattr(app.state, "oidc", None)
+        if login and not data["user"] and not data["setup"] and login.matches(request):
+            data["oidc"] = login.config.label
+        return data
 
     @app.post("/api/auth/setup")
     async def setup(request: Request, data: Setup, response: Response):
@@ -89,7 +98,7 @@ def add_routes(app, site):
     @app.post("/api/auth/logout")
     async def logout(request: Request, response: Response):
         site.sessions.pop(request.cookies.get(site.cookie), None)
-        response.delete_cookie(site.cookie)
+        response.delete_cookie(site.cookie, secure=site.secure, httponly=True, samesite="strict")
         return {"ok": True}
 
     @app.post("/api/auth/password")

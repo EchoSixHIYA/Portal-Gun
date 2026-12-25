@@ -36,7 +36,7 @@ def preflight(root, job):
 
 
 def publish(root, job):
-    """On Windows rename is same-volume and fails if the target exists."""
+    """Publish without overwriting another writer's file on either platform."""
     stage = stage_for(root, job)
     for item in job.parts:
         temp = stage_output(root, job, item["relative"])
@@ -45,7 +45,12 @@ def publish(root, job):
             dest.parent.mkdir(parents=True, exist_ok=True)
             if dest.exists() or stamp(temp) != item["stamp"]:
                 raise Problem("目标文件已存在或临时文件有变动，已停止移动")
-            os.rename(temp, dest)
+            if os.name == "nt":
+                os.rename(temp, dest)
+            else:
+                # Linux rename() would silently overwrite a concurrently created file.
+                os.link(temp, dest)
+                temp.unlink()
         if not dest.is_file() or stamp(dest) != item["stamp"]:
             raise Problem("无法核对已下载文件，请检查目标路径")
         for parent in temp.parents:

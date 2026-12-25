@@ -10,7 +10,9 @@
 
 ## Platform support
 
-**The server has passed testing on Windows x64.** Support for other platforms is planned. The installation steps below cover Windows. Client devices only need a browser.
+**The server has passed testing on Windows x64.** The [Linux ARM64 container](./guide.md#linux-arm64-container) completed a download under QEMU. Physical ARM NAS testing is pending. Clients need only a browser.
+
+Administrators can configure [OpenID Connect](./guide.md#openid-connect-sign-in) in **设置 → 登录方式** (Settings → Sign-in methods). Local sign-in stays available.
 
 The web interface currently uses Simplified Chinese. The guide includes the on-screen labels alongside their English meanings.
 
@@ -38,6 +40,8 @@ The web interface currently uses Simplified Chinese. The guide includes the on-s
 Quark needs a signed-in account with enough free space for a cloud copy. Tests of credential import, QR sign-in, and the newer drive integrations used simulated services. Live accounts and shares still need verification. Providers control download permissions and speed. Free accounts have no speed guarantee. Only download and share content you have permission to use.
 
 ## Quick start
+
+**Windows upgrade**  Stop the service and rerun `setup.cmd` to install the sign-in dependencies. Restart under the original account.
 
 The Windows x64 installer needs access to GitHub Releases and PyPI on the first run. It sets up an isolated Python environment and Gopeed.
 

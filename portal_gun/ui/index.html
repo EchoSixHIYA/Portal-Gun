@@ -63,6 +63,10 @@
       </div>
       <div id="signin-error" role="alert" class="feedback"></div>
       <button class="primary" id="signin-submit">登录</button>
+      <div id="oidc-entry" hidden>
+        <div class="oidc-divider"><span>或</span></div>
+        <button type="button" id="oidc-login">使用 OpenID 登录</button>
+      </div>
     </form>
     <a class="license-link" href="/license" target="_blank" rel="noopener">Portal Gun · AGPL-3.0</a>
   </div>
@@ -93,6 +97,7 @@
         <button data-view="prefs"><svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>下载偏好</button>
         <button data-view="drives"><svg class="icon" aria-hidden="true"><use href="#i-cloud"/></svg>网盘凭据</button>
         <button data-view="security"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>登录与安全</button>
+        <button data-view="oidc" id="oidc-tab" hidden><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>登录方式</button>
         <button data-view="members" id="members-tab" hidden><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg>用户管理</button>
       </nav>
       <button id="logout">退出登录</button>
@@ -132,12 +137,42 @@
         <div id="drive-list"></div>
       </section>
       <section id="security" hidden>
-        <h2>登录与安全</h2><p>修改密码将退出你在其他浏览器上的会话。</p>
+        <h2>登录与安全</h2><p id="security-info">修改密码将退出你在其他浏览器上的会话。</p>
         <form id="change-password">
           <label for="current-password">当前密码</label><input type="password" id="current-password" required autocomplete="current-password" maxlength="256">
           <label for="next-password">新密码</label><input type="password" id="next-password" required minlength="12" maxlength="256" autocomplete="new-password" placeholder="至少 12 个字符">
           <label for="repeat-password">确认新密码</label><input type="password" id="repeat-password" required minlength="12" maxlength="256" autocomplete="new-password">
           <div class="settings-actions"><button class="primary" id="save-password">更新密码</button></div>
+        </form>
+      </section>
+      <section id="oidc" hidden>
+        <h2>登录方式</h2>
+        <p>保留站点账号登录，并可接入一个 OpenID Connect 身份提供方。保存后立即生效。</p>
+        <form id="oidc-form" autocomplete="off">
+          <label class="oidc-option"><input id="oidc-enabled" type="checkbox">启用 OpenID Connect</label>
+          <p id="oidc-status" role="status"></p>
+          <fieldset id="oidc-fields">
+            <label for="oidc-label">登录按钮文字</label>
+            <input id="oidc-label" maxlength="42" required>
+            <label for="oidc-issuer">签发方地址（Issuer）</label>
+            <input id="oidc-issuer" type="url" maxlength="512" required placeholder="https://id.example.org">
+            <p>填写签发方提供的完整地址，支持租户路径。服务端将自动发现授权、换码和公钥端点。</p>
+            <label for="oidc-redirect">回调地址（Redirect URI）</label>
+            <input id="oidc-redirect" type="url" maxlength="1024" required>
+            <p>将此地址原样登记到身份提供方。可附加固定查询参数。</p>
+            <button id="oidc-default" class="textbtn" type="button">恢复站点回调地址</button>
+            <label for="oidc-client">Client ID</label>
+            <input id="oidc-client" maxlength="512" required spellcheck="false">
+            <label for="oidc-secret">Client Secret</label>
+            <input id="oidc-secret" type="password" maxlength="4096" autocomplete="new-password">
+            <p>密钥加密保存在服务端，保存后不回显。更换签发方或 Client ID 时请重新填写。</p>
+            <label for="oidc-scope">授权范围</label>
+            <select id="oidc-scope"><option value="openid">仅用户标识 · openid</option><option value="openid profile">基本资料 · openid profile</option></select>
+            <label class="oidc-option"><input id="oidc-new" type="checkbox">首次登录时创建普通用户</label>
+            <p>关闭后只允许已关联的账号登录。不会按同名匹配现有站点用户，也不会自动授予管理员权限。</p>
+            <label class="oidc-option"><input id="oidc-prompt" type="checkbox">每次都要求身份提供方重新验证身份</label>
+          </fieldset>
+          <div class="settings-actions"><button class="primary" id="oidc-save">保存登录方式</button></div>
         </form>
       </section>
       <section id="members" hidden>

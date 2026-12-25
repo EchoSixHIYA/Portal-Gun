@@ -12,6 +12,9 @@ function setSession(data) {
   $("role").textContent = profile.admin ? "站点管理员" : "普通用户";
   $("identity-badge").textContent = profile.name;
   $("members-tab").hidden = !profile.admin;
+  $("oidc-tab").hidden = !profile.admin;
+  $("change-password").hidden = !!profile.oidc;
+  $("security-info").textContent=profile.oidc?"你的登录身份由 OpenID 提供方管理，请在对应站点修改密码。":"修改密码将退出你在其他浏览器上的会话。";
   $("profile-root").textContent = profile.root;
   $("default-folder").value = profile.folder;
   $("connections").value = profile.connections;
@@ -29,6 +32,15 @@ async function startConsole() {
     if (!data.user) {
       initializing = data.setup;
       $("gate").hidden = false;
+      $("oidc-entry").hidden = initializing || !data.oidc;
+      if(data.oidc) $("oidc-login").textContent=data.oidc;
+      const result=new URLSearchParams(location.search).get("login");
+      if(result){
+        history.replaceState(null,"",location.pathname);
+        const messages=new Map([["cancelled","已取消授权，可重新登录。"],["expired","登录请求已过期或浏览器会话不匹配，请重新登录。"],
+          ["disabled","账号已停用或站点未开放新用户登录。"],["failed","身份验证失败，请重新登录或联系管理员。"]]);
+        $("signin-error").textContent=messages.get(result)||"";
+      }
       if (initializing) {
         $("signin-title").textContent = "创建管理员";
         $("signin-help").textContent = "首位管理员将接管原有网盘凭据、文件和队列。用户名支持中文，密码至少 12 个字符。";
@@ -81,14 +93,30 @@ $("signin").onsubmit = async event => {
   } finally { submit.disabled = false; }
 };
 
+$("oidc-login").onclick=async()=>{
+  const btn=$("oidc-login");
+  btn.disabled=true;
+  $("signin-error").textContent="";
+  try{
+    const result=await api("auth/oidc/start",{});
+    location.assign(result.url);
+  }catch(e){
+    $("signin-error").textContent=e.message;
+    btn.disabled=false;
+  }
+};
+
 function route() {
   const open = location.pathname === "/settings";
   $("station").hidden = open;
   $("settings").hidden = !open;
   $("open-settings").setAttribute("aria-current",open?"page":"false");
   document.title = open ? "设置 · Portal Gun" : "Portal Gun · NAS 聚合下载站";
-  if (open) selectSection(new URLSearchParams(location.search).get("view")==="drives"?"drives":"prefs");
-  else $("change-password").reset();
+  if (open) {
+    const view=new URLSearchParams(location.search).get("view");
+    selectSection(view==="drives"||view==="security"||(profile.admin&&["members","oidc"].includes(view))?view:"prefs");
+  }
+  else { $("change-password").reset(); $("oidc-secret").value=""; }
   window.scrollTo(0,0);
 }
 for (const id of ["open-settings","home-link"]) $(id).onclick = event => {
@@ -110,6 +138,12 @@ async function selectSection(view) {
   }
   if (view !== "security") $("change-password").reset();
   if (view === "drives") showDrives();
+  if(view!=="oidc") $("oidc-secret").value="";
+  if(view==="oidc"&&profile.admin){
+    $("oidc-form").hidden=true;
+    try { showOIDC(await api("admin/oidc")); }
+    catch(e){ $("settings-error").textContent=e.message; }
+  }
   if (view === "members" && profile.admin) {
     try { showMembers(await api("users")); }
     catch(e) { $("settings-error").textContent = e.message; }
@@ -117,10 +151,53 @@ async function selectSection(view) {
 }
 for (const item of $("sections").querySelectorAll("button")) item.onclick=()=>{
   const view=item.dataset.view;
-  history.replaceState(null,"",view==="drives"?"/settings?view=drives":"/settings");
+  history.replaceState(null,"",["drives","oidc"].includes(view)?"/settings?view="+view:"/settings");
   selectSection(view);
 };
 
+let loginConfig;
+function showOIDC(data){
+  loginConfig=data;
+  for(const key of ["issuer","client","label","redirect","scope"]) $("oidc-"+key).value=data[key];
+  $("oidc-secret").value="";
+  $("oidc-secret").placeholder=data.has_secret?"已保存，留空沿用":"请输入客户端密钥";
+  $("oidc-enabled").checked=data.enabled;
+  $("oidc-new").checked=data.allow_new;
+  $("oidc-prompt").checked=data.prompt_login;
+  $("oidc-form").hidden=false;
+  syncOIDC();
+}
+function syncOIDC(){
+  const enabled=$("oidc-enabled").checked;
+  $("oidc-fields").disabled=!enabled;
+  const callback=new URL(loginConfig.callback);
+  const local=["localhost","127.0.0.1"].includes(callback.hostname);
+  const other=callback.origin!==location.origin;
+  const warning=(callback.protocol!=="https:"&&!local) || (local&&other);
+  const msg=warning?"局域网登录请先为下载站配置 HTTPS 和 public_url。本机开发可用回环地址。":
+    other?"请从 "+callback.origin+" 打开下载站进行登录。":
+    loginConfig.enabled&&!loginConfig.ready?"回调地址已变化，请恢复站点回调地址并重新保存。":
+    enabled?"用户确认授权后返回本站，站点不会接收身份提供方的登录密码。":"目前仅使用站点账号登录。";
+  $("oidc-status").textContent=msg;
+  $("oidc-save").disabled=enabled&&(warning||other);
+  $("oidc-secret").disabled=warning||other;
+  $("oidc-status").classList.toggle("attention",warning||other||(loginConfig.enabled&&!loginConfig.ready));
+}
+$("oidc-enabled").onchange=syncOIDC;
+$("oidc-default").onclick=()=>{$("oidc-redirect").value=loginConfig.callback;};
+$("oidc-form").onsubmit=event=>{
+  event.preventDefault();
+  action(async()=>{
+    const body={enabled:$("oidc-enabled").checked,allow_new:$("oidc-new").checked,prompt_login:$("oidc-prompt").checked};
+    for(const key of ["issuer","client","label","redirect","scope","secret"])body[key]=$("oidc-"+key).value;
+    if(!body.enabled){
+      for(const key of ["issuer","client","label","redirect","scope","allow_new","prompt_login"])body[key]=loginConfig[key];
+      body.secret="";
+    }
+    showOIDC(await api("admin/oidc",body));
+    notify("登录方式已保存");
+  },$("oidc-save"),"保存中…");
+};
 function settingRow(name,description,mark,kind="") {
   const row = element("div","setting-row"), info = element("div");
   info.append(element("strong","row-name",name),element("small","",description));
@@ -267,8 +344,8 @@ $("member-form").onsubmit=event=>{
 };
 function showMembers(data) {
   $("member-list").replaceChildren();
-  for (const {name,admin,active} of data.users) {
-    const row=settingRow(name, admin ? "管理员 · 当前账号" : active ? "普通用户" : "已停用",name[0].toUpperCase());
+  for (const {name,admin,active,oidc} of data.users) {
+    const row=settingRow(name, admin ? "管理员 · 当前账号" : active ? (oidc?"OpenID 用户":"普通用户") : "已停用",name[0].toUpperCase());
     if(!admin) {
       const label=active?"停用":"启用";
       const toggle=button(label,null,()=>{
@@ -279,7 +356,8 @@ function showMembers(data) {
         });
       });
       if(active) toggle.classList.add("danger");
-      row.append(button("重置密码",null,()=>memberDialog(name)),toggle);
+      if(!oidc)row.append(button("重置密码",null,()=>memberDialog(name)));
+      row.append(toggle);
     }
     $("member-list").append(row);
   }

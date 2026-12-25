@@ -1,0 +1,272 @@
+"""Confidential OIDC code flow. Provider tokens only live during the callback."""
+from __future__ import annotations
+
+import asyncio
+import hmac
+import json
+import os
+import secrets
+import ssl
+import time
+from dataclasses import dataclass, field
+from typing import Literal
+from urllib.parse import parse_qsl, quote_plus, urlsplit
+
+import httpx
+from authlib.oauth2.rfc6749.parameters import prepare_grant_uri
+from authlib.oauth2.rfc7636 import create_s256_code_challenge
+from authlib.oidc.core import CodeIDToken
+from fastapi import Request, Response
+from fastapi.responses import RedirectResponse
+from joserfc import jwt
+from joserfc.jwk import KeySet
+
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool
+
+from .state import Problem, seal, unseal
+
+CALLBACK = "/auth/oidc/callback"
+TTL = 300
+
+
+class Preferences(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    enabled: StrictBool = False
+    label: str = Field(default="使用 OpenID 登录", min_length=1, max_length=42)
+    issuer: str = Field(default="", max_length=512)
+    client: str = Field(default="", max_length=512)
+    secret: SecretStr = Field(default=SecretStr(""), max_length=4096)
+    scope: Literal["openid", "openid profile"] = "openid"
+    allow_new: StrictBool = True
+    prompt_login: StrictBool = False
+    redirect: str = Field(default="", max_length=1024)
+
+
+def https_url(value):
+    u = urlsplit(value)
+    if (u.scheme != "https" or not u.hostname or u.username is not None or u.query or u.fragment
+            or u.port == 0 or "\\" in value or any(c.isspace() for c in value)):
+        raise ValueError
+    return u
+
+
+@dataclass(frozen=True)
+class Config:
+    origin: str
+    issuer: str
+    client: str
+    secret: str = field(repr=False)
+    redirect: str
+    scope: str
+    label: str
+    allow_new: bool
+    prompt_login: bool
+
+    @classmethod
+    def load(cls, origin, pref):
+        if not pref.enabled:
+            return None
+        secret = pref.secret.get_secret_value()
+        if not pref.client.strip() or not secret.strip():
+            raise Problem("请填写 Client ID 和 Client Secret")
+        try:
+            https_url(pref.issuer)
+        except ValueError:
+            raise Problem("Issuer 必须是可信的 HTTPS 地址，可包含租户路径，不含查询或片段") from None
+        try:
+            u = urlsplit(origin)
+            if u.scheme != "https" and not (u.scheme == "http" and u.hostname in {"127.0.0.1", "localhost"}):
+                raise ValueError
+            redirect = pref.redirect or origin + CALLBACK
+            if redirect.split("?", 1)[0] != origin + CALLBACK or "#" in redirect or not redirect.isascii() or any(c.isspace() for c in redirect):
+                raise ValueError
+            fixed = parse_qsl(urlsplit(redirect).query, keep_blank_values=True, strict_parsing=True)
+            if any(k in {"state", "code", "iss", "error", "error_description"} for k, _ in fixed):
+                raise ValueError
+        except ValueError:
+            raise Problem("回调必须匹配站点 public_url 和回调路径。仅本机允许 HTTP，可附固定查询参数") from None
+        return cls(origin, pref.issuer, pref.client, secret, redirect, pref.scope, pref.label,
+                   pref.allow_new, pref.prompt_login)
+
+
+@dataclass(repr=False)
+class Attempt:
+    binding: str
+    nonce: str
+    verifier: str
+    expires: float
+    endpoints: dict
+
+
+class Login:
+    def __init__(self, config, transport=None):
+        self.config = config
+        self.transport = transport
+        self.pending: dict[str, Attempt] = {}
+        self.secure = config.origin.startswith("https://")
+        self.cookie = ("__Host-" if self.secure else "") + "portal_oidc"
+
+    def matches(self, request):
+        return request.headers.get("host", "").lower() == urlsplit(self.config.origin).netloc.lower()
+
+    def client(self):
+        tls = ssl.create_default_context()
+        if os.environ.get("OIDC_CA_FILE"):
+            tls.load_verify_locations(cafile=os.environ["OIDC_CA_FILE"])
+        return httpx.AsyncClient(transport=self.transport, verify=tls, trust_env=False,
+                                 timeout=8, follow_redirects=False)
+
+    async def start(self, response):
+        cfg = self.config
+        async with self.client() as client:
+            r = await client.get(cfg.issuer.rstrip("/") + "/.well-known/openid-configuration")
+            doc = r.raise_for_status().json()
+        # The administrator pins the issuer. Endpoints come only from its TLS discovery document.
+        if doc["issuer"] != cfg.issuer:
+            raise ValueError
+        endpoints = {}
+        names = ["authorization_endpoint", "token_endpoint", "jwks_uri"]
+        if cfg.scope == "openid profile":
+            names.append("userinfo_endpoint")
+        for name in names:
+            url = doc[name]
+            https_url(url)
+            endpoints[name] = url
+        if len(self.pending) >= 512:
+            raise ValueError
+        state, binding, nonce = (secrets.token_urlsafe(32) for _ in range(3))
+        verifier = secrets.token_urlsafe(64)
+        target = prepare_grant_uri(endpoints["authorization_endpoint"], cfg.client, "code",
+                                   redirect_uri=cfg.redirect, scope=cfg.scope, state=state, nonce=nonce,
+                                   code_challenge=create_s256_code_challenge(verifier),
+                                   code_challenge_method="S256", **({"prompt": "login"} if cfg.prompt_login else {}))
+        self.pending[state] = Attempt(binding, nonce, verifier, time.monotonic() + TTL, endpoints)
+        asyncio.get_running_loop().call_later(TTL, self.pending.pop, state, None)
+        response.set_cookie(self.cookie, binding, max_age=TTL, secure=self.secure, httponly=True, samesite="lax")
+        return {"url": target}
+
+    def consume(self, request):
+        query = request.query_params
+        state = query.get("state", "")
+        attempt = self.pending.get(state)
+        binding = request.cookies.get(self.cookie, "")
+        if (not attempt or attempt.expires <= time.monotonic()
+                or not hmac.compare_digest(binding.encode(), attempt.binding.encode())):
+            return None
+        self.pending.pop(state)
+        fixed = parse_qsl(urlsplit(self.config.redirect).query, keep_blank_values=True)
+        if (any(len(query.getlist(k)) != 1 for k in ("state", "code", "iss", "error") if k in query)
+                or any(query.getlist(k) != [v for key, v in fixed if key == k] for k, _ in fixed)
+                or query.get("iss", self.config.issuer) != self.config.issuer):
+            return None
+        return attempt
+
+    async def identity(self, attempt, code):
+        cfg, endpoints = self.config, attempt.endpoints
+        async with self.client() as client:
+            token_response = await client.post(endpoints["token_endpoint"],
+                auth=httpx.BasicAuth(quote_plus(cfg.client), quote_plus(cfg.secret)),
+                data={"grant_type": "authorization_code", "code": code, "redirect_uri": cfg.redirect,
+                      "code_verifier": attempt.verifier})
+            token = token_response.raise_for_status().json()
+            access = token["access_token"]
+            if not access or token["token_type"].lower() != "bearer":
+                raise ValueError
+            jwks = await client.get(endpoints["jwks_uri"])
+            keys = KeySet.import_key_set(jwks.raise_for_status().json())
+            signed = jwt.decode(token["id_token"], keys, algorithms=["RS256"])
+            claims = CodeIDToken(signed.claims, signed.header,
+                                 options={"iss": {"essential": True, "value": cfg.issuer}},
+                                 params={"nonce": attempt.nonce, "client_id": cfg.client, "access_token": access})
+            claims.validate(leeway=0)
+            sub = claims["sub"]
+            if (not isinstance(sub, str) or not sub or len(sub) > 255
+                    or claims["aud"] not in (cfg.client, [cfg.client])
+                    or claims.get("azp", cfg.client) != cfg.client):
+                raise ValueError
+            preferred = ""
+            if cfg.scope == "openid profile":
+                info = await client.get(endpoints["userinfo_endpoint"], headers={"Authorization": "Bearer " + access})
+                user = info.raise_for_status().json()
+                if user["sub"] != sub:
+                    raise ValueError
+                preferred = user.get("preferred_username") or user.get("name") or ""
+            return cfg.issuer, sub, preferred
+
+
+def install(app, site, transport=None):
+    origin = site.cfg.public_url or f"http://{site.cfg.lan_ip or '127.0.0.1'}:{site.cfg.port}"
+    saved = site.db.execute("SELECT value FROM site_settings WHERE key='oidc'").fetchone()
+    prefs = Preferences(redirect=origin + CALLBACK)
+    app.state.oidc = None
+    if saved:
+        prefs = Preferences.model_validate_json(unseal(saved["value"]))
+        try:
+            config = Config.load(origin, prefs)
+        except Problem:
+            # A changed public URL must never lock the local administrator out.
+            config = None
+        if config:
+            app.state.oidc = Login(config, transport)
+
+    def settings():
+        return {**prefs.model_dump(exclude={"secret"}), "has_secret": bool(prefs.secret.get_secret_value()),
+                "callback": origin + CALLBACK, "ready": app.state.oidc is not None}
+
+    @app.get("/api/admin/oidc")
+    async def read():
+        return settings()
+
+    @app.post("/api/admin/oidc")
+    async def save(data: Preferences):
+        nonlocal prefs
+        if not data.secret.get_secret_value() and (data.issuer, data.client) == (prefs.issuer, prefs.client):
+            data.secret = prefs.secret
+        if not data.redirect:
+            data.redirect = origin + CALLBACK
+        config = Config.load(origin, data)
+        record = data.model_dump(exclude={"secret"})
+        record["secret"] = data.secret.get_secret_value()
+        with site.db:
+            site.db.execute("INSERT OR REPLACE INTO site_settings VALUES ('oidc',?)", (seal(json.dumps(record)),))
+        prefs = data
+        app.state.oidc = Login(config, transport) if config else None
+        return settings()
+
+    @app.post("/api/auth/oidc/start")
+    async def start(request: Request, response: Response):
+        login = app.state.oidc
+        if (not login or site.empty() or request.state.session or not login.matches(request)
+                or request.headers.get("origin") != login.config.origin):
+            raise Problem("请从已配置的站点地址发起 OpenID 登录")
+        try:
+            return await login.start(response)
+        except Exception:
+            raise Problem("无法连接身份提供方，请检查 Issuer、DNS 和 CA 证书") from None
+
+    @app.get(CALLBACK)
+    async def callback(request: Request):
+        login = app.state.oidc
+        params = request.query_params
+        attempt = login.consume(request) if login and login.matches(request) else None
+        if attempt is None:
+            return RedirectResponse("/?login=expired", status_code=303)
+        response = RedirectResponse("/", status_code=303)
+        response.delete_cookie(login.cookie, secure=login.secure, httponly=True, samesite="lax")
+        try:
+            if "error" in params or not params.get("code"):
+                response.headers["location"] = ("/?login=cancelled" if params.get("error") == "access_denied"
+                                                else "/?login=failed")
+            else:
+                identity = await login.identity(attempt, params["code"])
+                if app.state.oidc is not login:
+                    return RedirectResponse("/?login=expired", status_code=303)
+                row = site.oidc_account(*identity, allow_new=login.config.allow_new)
+                if row and row["active"]:
+                    site.issue(row, response, site.session(request))
+                else:
+                    response.headers["location"] = "/?login=disabled"
+        except Exception:
+            # Never include codes, claims, provider responses or tokens in a redirect.
+            response.headers["location"] = "/?login=failed"
+        return response

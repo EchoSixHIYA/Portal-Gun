@@ -4,7 +4,7 @@
 
 ## 平台适配
 
-服务端目前已在 **Windows x64** 上通过测试。其他平台已列入适配计划。移植时需要处理以下依赖。
+服务端已在 **Windows x64** 上通过测试。Linux ARM64 容器已完成 QEMU 下载验证。下表列出 Windows 版实现和跨平台验收重点。
 
 | 范围 | 当前实现 | 适配时要验证的行为 |
 | --- | --- | --- |
@@ -46,6 +46,9 @@ finally { Remove-Item Env:QUARK_TEST_4G }
 
 | 方法 | 路径 | 用途 |
 | --- | --- | --- |
+| GET / POST | `/api/admin/oidc` | 管理员读取或更新 OpenID Connect 设置。返回 `has_secret`，不返回密钥。保持 Issuer 与 Client ID 不变时密钥留空可沿用旧值 |
+| POST | `/api/auth/oidc/start` | 仅未登录浏览器发起。要求 Origin 与站点一致，返回 `url` 并设置短期 HttpOnly Cookie |
+| GET | `/auth/oidc/callback` | 验证浏览器绑定、一次性 state、PKCE、签名与声明后签发本站会话，303 跳回首页 |
 | GET | `/api/auth/session` | 查看是否需要初始化、当前登录用户和会话标识 |
 | POST | `/api/auth/setup` | 仅初始化时接受 `key`、`name`、`password`，创建首位管理员 |
 | POST | `/api/auth/login` | 传入 `name`、`password` 登录 |

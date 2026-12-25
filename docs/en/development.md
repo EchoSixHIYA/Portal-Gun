@@ -4,7 +4,7 @@
 
 ## Platform support
 
-The server has passed testing on **Windows x64**. Support for other platforms is planned. These are the main dependencies to address when bringing the server to a new platform.
+The server has passed testing on **Windows x64** and an emulated download test on Linux ARM64. The table lists Windows-specific dependencies and porting checks.
 
 | Area | Current implementation | What to verify on a new platform |
 | --- | --- | --- |
@@ -46,6 +46,9 @@ On first launch, use the one-time key from the setup URL fragment to create an a
 
 | Method | Path | Purpose |
 | --- | --- | --- |
+| GET / POST | `/api/admin/oidc` | Administrators read or update OIDC settings. Returns `has_secret` and never the secret. Leave it blank to retain it with the same issuer and client ID |
+| POST | `/api/auth/oidc/start` | Signed-out browsers only. Requires a matching Origin and returns `url` with a short-lived HttpOnly cookie |
+| GET | `/auth/oidc/callback` | Check browser binding, one-time state, PKCE, signature, and claims, then issue a site session and redirect home with 303 |
 | GET | `/api/auth/session` | Check setup status, the current user, and the session token |
 | POST | `/api/auth/setup` | Create the first administrator using `key`, `name`, and `password` during setup |
 | POST | `/api/auth/login` | Sign in with `name` and `password` |

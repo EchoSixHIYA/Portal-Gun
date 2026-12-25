@@ -4,6 +4,7 @@ import secrets
 import time
 from contextlib import asynccontextmanager
 from typing import Annotated
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -11,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictBool, StrictInt
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import APP_NAME, hls
+from . import APP_NAME, hls, oidc
 from .auth import add_routes, authorize, error
 from .users import Site
 from .login_routes import DriveKind, add_login_routes, supersede
@@ -55,7 +56,7 @@ class QueueControl(BaseModel):
     paused: StrictBool
 
 
-def application(cfg, token=None, engine=None, *, login_transport=None):
+def application(cfg, token=None, engine=None, *, login_transport=None, oidc_transport=None):
     site = Site(cfg, token or secrets.token_urlsafe(32), engine)
 
     def signature(session, jid, expiry):
@@ -72,10 +73,13 @@ def application(cfg, token=None, engine=None, *, login_transport=None):
     app = FastAPI(title=APP_NAME, lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.site = site
     add_routes(app, site)
+    oidc.install(app, site, oidc_transport)
     add_login_routes(app, site, login_transport)
     hosts = ["localhost", "127.0.0.1"]
     if cfg.lan_ip:
         hosts.append(cfg.lan_ip)
+    if cfg.public_url:
+        hosts.append(urlsplit(cfg.public_url).hostname)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
 
     @app.middleware("http")
@@ -83,7 +87,8 @@ def application(cfg, token=None, engine=None, *, login_transport=None):
         try:
             # Gopeed uses private loopback URLs even when the console is on the LAN.
             if request.url.path.startswith(("/content/", "/stream/")) and (
-                    not request.client or request.client.host != "127.0.0.1"):
+                    not request.client or request.client.host != "127.0.0.1"
+                    or request.url.hostname not in {"localhost", "127.0.0.1"}):
                 return error("仅供 NAS 本机下载器使用", 403)
             result = await authorize(site, request)
             if result is None:

@@ -115,3 +115,17 @@
  #task-threads{gap:6px}
  #task-thread-help{font-size:12px}
 }
+#oidc-entry{padding-bottom:18px}
+.oidc-divider{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:12px;margin-bottom:14px}
+.oidc-divider:before,.oidc-divider:after{content:"";flex:1;height:1px;background:var(--line)}
+#oidc-login{min-height:45px;width:100%;padding:8px 12px;border:1px solid #b8cffc;background:#f5f8ff;color:var(--blue);border-radius:9px;font-weight:600;white-space:normal;overflow-wrap:anywhere}
+#oidc-login:hover{background:#e8efff}
+#oidc-fields{margin:0;border:0;padding:0;min-width:0}
+#oidc-fields:disabled{opacity:.68}
+#oidc-status.attention{color:#945702;overflow-wrap:anywhere}
+#oidc-scope{width:100%;height:44px;background:white;border:1px solid #dbe2ed;border-radius:9px;padding:0 10px}
+#oidc-default{margin-top:6px;font-size:13px}
+.settings-body .oidc-option{display:flex;align-items:center;gap:10px;cursor:pointer}
+.oidc-option input{flex:none}
+#member-list .row-name{overflow-wrap:anywhere}
+@media(max-width:760px){#sections button{flex:1 1 74px}}

@@ -6,7 +6,7 @@ Portal Gun runs on your NAS. It resolves links, copies files to your cloud drive
 
 **Platform status**
 
-The server has passed testing on Windows x64. Support for other platforms is planned. The setup, launch, and operating system instructions here cover Windows. Any client with a suitable browser can use the web interface. Chinese labels in this guide match the interface. See [Integration notes](./integrations.md) for the scope of live and simulated tests.
+The server has passed testing on Windows x64. The [Linux ARM64 container](#linux-arm64-container) has passed an emulated download test. The first installation and upgrade instructions cover Windows. See [OpenID Connect](#openid-connect-sign-in) for site sign-in. Chinese labels match the web interface. See [Integration notes](./integrations.md) for live and simulated test coverage.
 
 **Try a download**
 
@@ -23,6 +23,35 @@ Create a site account, sign in, and paste `https://arxiv.org/abs/1810.05955v2`. 
 1. Pause the queue and wait for the status to update. Press Ctrl+C in the launch window. Back up `.state` and the local configuration after the service stops.
 2. Keep the project path, download folder, and Windows service account unchanged. Update the program files and run `setup.cmd` once to install new dependencies. Restart the service. Keep `.state` private and intact.
 3. Existing users can sign in as usual. When upgrading from the single-user version, use the full setup link to create the first administrator. This account inherits the existing credentials, queue, and files. New members start with empty workspaces. Review the queue before resuming it.
+
+## Linux ARM64 container
+
+The image targets 64-bit ARM (`linux/arm64`). Under QEMU, the ARM64 Python service and Gopeed 2.0.0 downloaded and verified a 4 MiB fixture and reloaded encrypted settings. Physical ARM NAS hardware still needs testing.
+
+Place `compose.yaml`, the image archive, and its checksum together. Run these commands from that folder.
+
+```sh
+sha256sum -c portal-gun-linux-arm64.tar.sha256
+docker load -i portal-gun-linux-arm64.tar
+docker compose up -d --no-build
+docker compose exec portal-gun cat /data/setup-url
+```
+
+From a source checkout, use `docker compose up -d --build` instead of loading an archive, then run the last command once the service is ready. Keep the one-time URL private. Open it in full to create the local administrator. The setup file is then removed.
+
+- Portal Gun listens on `0.0.0.0:19781` inside the container. Compose publishes to host loopback by default. For a trusted LAN, set `PORTAL_BIND` to the NAS’s private IP and `PORTAL_PUBLIC_URL` to the actual browser origin, such as `http://192.168.1.10:19781`. Put these in `.env` beside the Compose file and run `docker compose up -d` after changes. Use plain HTTP only on a trusted network.
+- Persist `/data` for accounts and credentials and `/downloads` for files. If you bind host directories, give UID and GID `10001:10001` write access. The container reads `/data/local.toml` with a fixed internal port and download root. Keep Gopeed ports private. Windows process upload limits do not apply on Linux. Set any egress limit on the host.
+- First startup generates `/data/portal.key`. Protect and back up the whole volume including this key. Alternatively, mount a private Fernet key file before first launch and set the container’s `PORTAL_KEY_FILE` to its path. Keep this key stable and out of the image. For Windows DPAPI users, start with a new volume and reconnect drives.
+
+## OpenID Connect sign-in
+
+Local accounts are enabled by default. Administrators can connect one provider in **设置 → 登录方式** (Settings → Sign-in methods). This signs users in to Portal Gun. Each user still authorizes their own drives.
+
+1. Choose the public origin. Non-loopback deployments require HTTPS. For Windows set `public_url = 'https://downloads.example.org'` in `local.toml`. Containers use `PORTAL_PUBLIC_URL`. Substitute your actual origin without a path. Restart and sign in at that address. Preserve the original Host, including nonstandard ports, at the reverse proxy. Exclude callback queries from logs. HTTP loopback is allowed for local development.
+2. Enable OpenID Connect. Register the exact callback shown in the form, for example `https://downloads.example.org/auth/oidc/callback`, including any fixed query parameters. Register your own application and choose the intended audience. Enter a button label, issuer, client ID and secret. The administrator alone manages these settings. The secret is encrypted and never returned to the browser. Reenter it when changing the issuer or client ID.
+3. Choose identifier only (`openid`) or basic profile (`openid profile`). The latter checks the UserInfo subject. Optionally require reauthentication. Allow creation of regular accounts on first sign-in or restrict access to existing identities. Saving applies immediately and invalidates pending requests.
+4. Use a separate browser session to try the new button. New identities get isolated regular accounts keyed by `(iss, sub)`. Matching names never merge accounts. Provider account types cannot grant administrator privileges. Disable accounts in **用户管理**. Signing out ends only the local session. The local administrator keeps password access.
+5. The provider must support discovery, authorization code flow, PKCE S256, `client_secret_basic`, and RS256. Both the browser and backend need working DNS and trusted certificates. For an internal CA, point `OIDC_CA_FILE` at its PEM certificate in the service environment. For a container, mount it read-only and set this variable inside the container. Keep TLS verification enabled.
 
 ## 1. Open the console
 

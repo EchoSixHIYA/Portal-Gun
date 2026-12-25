@@ -4,7 +4,7 @@
 
 ## 平台支援
 
-伺服器端目前已在 **Windows x64** 上通過測試。我們計畫將伺服器移植到更多平台。以下列出目前使用的 Windows 功能，以及移植時需要驗證的項目。
+伺服器端目前已在 **Windows x64** 上通過測試。Linux ARM64 容器已通過 QEMU 下載測試。以下列出 Windows 版的實作與移植時需驗證的項目。
 
 | 範圍 | 目前實作 | 移植時要驗證的行為 |
 | --- | --- | --- |
@@ -46,6 +46,9 @@ finally { Remove-Item Env:QUARK_TEST_4G }
 
 | 方法 | 路徑 | 用途 |
 | --- | --- | --- |
+| GET / POST | `/api/admin/oidc` | 管理員讀取或更新 OpenID Connect 設定。傳回 `has_secret`，不傳回密鑰。Issuer 和 Client ID 不變時可留空以沿用原有密鑰 |
+| POST | `/api/auth/oidc/start` | 僅限未登入的瀏覽器發起。要求 Origin 與站台相同，傳回 `url` 並設定短期 HttpOnly Cookie |
+| GET | `/auth/oidc/callback` | 驗證瀏覽器綁定、一次性 state、PKCE、簽章與宣告後建立本站工作階段，透過 303 重新導向首頁 |
 | GET | `/api/auth/session` | 檢視是否需要初始化、目前登入使用者和工作階段識別碼 |
 | POST | `/api/auth/setup` | 僅初始化時接受 `key`、`name`、`password`，建立首位管理員 |
 | POST | `/api/auth/login` | 傳入 `name`、`password` 登入 |

@@ -5,6 +5,7 @@ import base64
 import ctypes as ct
 import ipaddress
 import json
+import ntpath
 import os
 import re
 import secrets
@@ -12,6 +13,7 @@ import sqlite3
 import tomllib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from urllib.parse import urlsplit
 
 PACKAGE = Path(__file__).resolve().parent
 BASE = PACKAGE.parent
@@ -42,6 +44,10 @@ CONNECTION_GUIDES = {
 }
 
 
+def state_path() -> Path:
+    return Path("/data") if os.environ.get("PORTAL_CONTAINER") == "1" else BASE / ".state"
+
+
 class Problem(Exception):
     """A message safe to display in the client. Never include URLs or credentials."""
 
@@ -49,7 +55,7 @@ class Problem(Exception):
 @dataclass
 class Settings:
     root: Path = BASE / "downloads"
-    state: Path = BASE / ".state"
+    state: Path = field(default_factory=state_path)
     executable: Path = BASE / ".runtime/gopeed-web-v2.0.0-windows-amd64/gopeed.exe"
     port: int = 19781
     go_port: int = 19782
@@ -60,11 +66,13 @@ class Settings:
     seed_ratio: float = 0.0
     relay_limit: int | None = None  # Site-wide ceiling for a user who changes preferences at runtime.
     lan_ip: str = ""
+    public_url: str = ""
+    container: bool = False
     source_connections: dict[str, int] = field(default_factory=dict)
 
     @property
     def listen_host(self):
-        return "0.0.0.0" if self.lan_ip else "127.0.0.1"
+        return "0.0.0.0" if self.lan_ip or self.container else "127.0.0.1"
 
     def requested_connections(self, kind: str, override: int | None = None) -> int:
         if kind not in CONNECTION_GUIDES:
@@ -94,14 +102,34 @@ class Settings:
 
     @classmethod
     def load(cls):
-        file = BASE / "local.toml"
+        container = os.environ.get("PORTAL_CONTAINER") == "1"
+        file = (state_path() if container else BASE) / "local.toml"
         data = tomllib.loads(file.read_text(encoding="utf-8-sig")) if file.exists() else {}
         if set(data) - {"root", "connections", "cleanup", "port", "go_port",
-                        "p2p_upload_kib", "seed_seconds", "seed_ratio", "lan_ip"}:
+                        "p2p_upload_kib", "seed_seconds", "seed_ratio", "lan_ip", "public_url"}:
             raise Problem("local.toml 中有未知设置")
         if "root" in data:
             data["root"] = BASE / data["root"]
+        if container:
+            data.update(container=True, root=Path("/downloads"), port=19781,
+                        executable=Path("/usr/local/bin/gopeed"))
+            data.setdefault("p2p_upload_kib", 0)
+        if os.environ.get("PORTAL_PUBLIC_URL"):
+            data["public_url"] = os.environ["PORTAL_PUBLIC_URL"]
         cfg = cls(**data)
+        if not isinstance(cfg.public_url, str):
+            raise Problem("public_url 必须是站点地址")
+        if cfg.public_url:
+            try:
+                cfg.public_url = cfg.public_url.rstrip("/").lower()
+                u = urlsplit(cfg.public_url)
+                if (u.scheme not in {"http", "https"} or not u.hostname or u.username is not None
+                        or u.path or u.query or u.fragment or u.port == 0 or not cfg.public_url.isascii()
+                        or cfg.public_url != f"{u.scheme}://{u.netloc}" or "\\" in u.netloc
+                        or any(c.isspace() for c in u.netloc)):
+                    raise ValueError
+            except (ValueError, AttributeError):
+                raise Problem("public_url 应为完整站点地址，不含路径、凭据或查询参数") from None
         if cfg.lan_ip != "":
             try:
                 address = ipaddress.IPv4Address(cfg.lan_ip)
@@ -133,7 +161,7 @@ def safe_name(name: str) -> str:
     clean = re.sub(r'[\x00-\x1f<>:"/\\|?*%]', "_", name).rstrip(" .")
     if not clean or len(clean) > 200:
         raise Problem("文件名过长或无效")
-    return "_" + clean if os.path.isreserved(clean) else clean
+    return "_" + clean if ntpath.isreserved(clean) else clean
 
 
 def subdir(raw: str) -> str:
@@ -177,7 +205,8 @@ class _Blob(ct.Structure):
 
 def _protect(data: bytes, encrypt: bool) -> bytes:
     if os.name != "nt":
-        raise Problem("请在 Windows NAS 上运行，凭证使用 Windows DPAPI 保护")
+        from .vault import protect
+        return protect(data, encrypt)
     buf = ct.create_string_buffer(data)
     src = _Blob(len(data), ct.addressof(buf))
     out = _Blob()

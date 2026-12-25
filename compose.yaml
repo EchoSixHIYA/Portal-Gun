@@ -1,0 +1,21 @@
+services:
+  portal-gun:
+    image: portal-gun:arm64
+    platform: linux/arm64
+    build: .
+    restart: unless-stopped
+    stop_grace_period: 40s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      - "${PORTAL_BIND:-127.0.0.1}:19781:19781"
+    environment:
+      PORTAL_PUBLIC_URL: "${PORTAL_PUBLIC_URL:-http://127.0.0.1:19781}"
+    volumes:
+      - portal-data:/data
+      - portal-downloads:/downloads
+volumes:
+  portal-data:
+  portal-downloads:

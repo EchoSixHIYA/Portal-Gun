@@ -4,7 +4,7 @@
 
 Portal Gun 在 NAS 上解析連結、視需要轉存、更新下載網址並驗證檔案，由 Gopeed 將檔案寫入指定目錄。每位使用者在每家雲端硬碟可獨立儲存一個帳號。若只下載公開檔案，可跳過第 2 節。
 
-**適用平台**　伺服器端目前已在 Windows x64 上通過測試，未來計畫支援更多平台。安裝與啟動步驟以 Windows 為準。用戶端可透過瀏覽器存取。下文保留簡體中文介面中的選單及按鈕名稱。測試範圍請參閱[整合調查](./integrations.md)。
+**適用平台**　Windows x64 已通過測試。[Linux ARM64 容器](#linux-arm64-容器)已通過模擬下載驗證。下方首次部署和升級步驟適用於 Windows。站台帳號可接入 [OpenID Connect](#openid-connect-登入)。下文保留簡體中文介面的按鈕名稱。測試範圍請參閱[整合調查](./integrations.md)。
 
 **快速試用**　建立站台帳號並登入後貼上 `https://arxiv.org/abs/1810.05955v2`，點「解析链接」，勾選 PDF，點選「下载到 NAS」。等佇列顯示「已完成」，點「另存为」下載到目前裝置。無需雲端硬碟帳號。
 
@@ -19,6 +19,35 @@ Portal Gun 在 NAS 上解析連結、視需要轉存、更新下載網址並驗�
 1. 在舊版中暫停佇列，等待狀態更新，在啟動視窗按 Ctrl+C。停止後先備份專案的 `.state` 和本機設定。
 2. 保留原有專案路徑、下載目錄及 Windows 服務帳號，更新程式後執行一次 `setup.cmd` 安裝新增的相依套件，再啟動。不要刪除或公開 `.state`。
 3. 已有站台帳號可直接登入。從單使用者版升級時，用啟動視窗生成的首次初始化連結建立管理員。舊憑證、下載佇列和檔案歸這位管理員，其他成員從空白設定開始。進入佇列檢查後再繼續工作。
+
+## Linux ARM64 容器
+
+映像檔適用於 64 位元 ARM（`linux/arm64`）。已在 QEMU 上執行 ARM64 版 Python、Portal Gun 和 Gopeed 2.0.0，下載並比對 4 MiB 測試檔案，也已驗證重新讀取加密設定。尚未在實體 ARM NAS 上驗收。
+
+將 `compose.yaml`、映像封存檔與雜湊驗證檔放在同一目錄，執行下列指令。
+
+```sh
+sha256sum -c portal-gun-linux-arm64.tar.sha256
+docker load -i portal-gun-linux-arm64.tar
+docker compose up -d --no-build
+docker compose exec portal-gun cat /data/setup-url
+```
+
+若要從原始碼建置，請改用 `docker compose up -d --build`，服務就緒後再執行最後一行。首次啟動的完整網址僅儲存在資料卷內，請妥善保管。建立本機管理員後，程式會移除該檔案。
+
+- 容器內監聽 `0.0.0.0:19781`。Compose 預設只開放主機的回送位址。如需區域網路直接存取，將 `PORTAL_BIND` 設為 NAS 的內網 IP，`PORTAL_PUBLIC_URL` 設為瀏覽器實際存取的站台網址，例如 `http://192.168.1.10:19781`。可將這些變數寫入 Compose 同目錄下的 `.env`，變更後執行 `docker compose up -d`。請僅在可信網路使用明文 HTTP。
+- 帳號與憑證儲存在 `/data`，下載檔案儲存在 `/downloads`。掛載主機目錄時，請授予容器使用者 `10001:10001` 讀寫權限。容器讀取 `/data/local.toml`，內部連接埠與下載根目錄固定。無須開放 Gopeed 連接埠。Windows 行程上傳限速不適用於 Linux，需要時請在主機設定。
+- 首次啟動自動產生 `/data/portal.key`。請保護整個資料卷並連同金鑰一起備份。也可以在首次啟動前掛載獨立的 Fernet 金鑰檔，設定容器內的 `PORTAL_KEY_FILE` 指向該檔案。請勿更換金鑰或將金鑰放入映像檔。Windows DPAPI 憑證無法直接移轉，請使用新的資料卷並重新綁定雲端硬碟。
+
+## OpenID Connect 登入
+
+預設使用本機帳號。管理員可在「设置 → 登录方式」設定一個身分提供者。此功能只用於登入 Portal Gun，各使用者仍需自行授權雲端硬碟。
+
+1. 確認使用者實際存取的站台網址。非本機環境必須使用 HTTPS。Windows 在 `local.toml` 設定 `public_url = 'https://downloads.example.org'`，容器使用 `PORTAL_PUBLIC_URL`。請替換為實際網址，不含路徑。重新啟動後透過該網址登入。反向代理應保留原始 Host 及非預設連接埠，避免記錄回呼查詢參數。僅本機測試可使用 HTTP 回送位址。
+2. 勾選「启用 OpenID Connect」，向身分提供者登記頁面顯示的完整回呼網址，例如 `https://downloads.example.org/auth/oidc/callback`。如有固定查詢參數，也必須完全相符。請為本站登記專用應用程式並選擇允許的使用者。填寫按鈕文字、Issuer、Client ID 和 Client Secret。僅管理員能修改設定。密鑰加密儲存且不會回傳。變更 Issuer 或 Client ID 時需要重新填寫。
+3. 授權範圍可選擇「仅用户标识」（`openid`）或「基本资料」（`openid profile`），後者會讀取 UserInfo 並比對 `sub`。可要求每次重新驗證身分。初次使用可允許自動建立一般使用者，之後可限制為已關聯的帳號。儲存後立即生效，舊的待授權請求會失效。
+4. 使用獨立的瀏覽器工作階段試用登入按鈕。首次登入會建立獨立的一般使用者，以 `(iss, sub)` 關聯。相同名稱不會合併，也不會自動授予管理權限。可在「用户管理」中停用帳號。登出只會結束本站工作階段。本機管理員仍可用密碼登入。
+5. 身分提供者須支援自動探索、授權碼流程、PKCE S256、`client_secret_basic` 和 RS256。瀏覽器與伺服器皆須能解析網域名稱並信任憑證。使用內部 CA 時，可將服務的 `OIDC_CA_FILE` 指向 PEM 憑證。容器需以唯讀方式掛載並設定同名環境變數，請勿關閉 TLS 驗證。
 
 ## 1　開啟控制台
 

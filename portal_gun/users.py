@@ -67,6 +67,10 @@ class Site:
         """)
         if "source_connections" not in {r["name"] for r in self.db.execute("PRAGMA table_info(users)")}:
             self.db.execute("ALTER TABLE users ADD COLUMN source_connections TEXT NOT NULL DEFAULT '{}'")
+        self.db.execute("""CREATE TABLE IF NOT EXISTS identities(
+            issuer TEXT NOT NULL, subject TEXT NOT NULL, name TEXT UNIQUE NOT NULL REFERENCES users(name),
+            PRIMARY KEY(issuer,subject))""")
+        self.db.execute("CREATE TABLE IF NOT EXISTS site_settings(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
         # An operator may change the admin's Gopeed port between launches.
         if self.db.execute("SELECT 1 FROM users WHERE admin=0 AND go_port IN (?,?)",
                            (cfg.port, cfg.go_port)).fetchone():
@@ -76,7 +80,8 @@ class Site:
             self.db.execute("UPDATE users SET go_port=? WHERE admin=1 AND go_port<>?",
                             (cfg.go_port, cfg.go_port))
         self.setup_key = setup_key if self.empty() else None
-        self.cookie = f"portal_{cfg.port}"
+        self.secure = cfg.public_url.startswith("https://")
+        self.cookie = ("__Host-" if self.secure else "") + f"portal_{cfg.port}"
         self.sessions = {}
         self.failures = {}
         self.lock = asyncio.Lock()
@@ -92,7 +97,12 @@ class Site:
         return self.db.execute("SELECT * FROM users WHERE name=?", (name,)).fetchone()
 
     def list_users(self):
-        return [dict(r) for r in self.db.execute("SELECT name,admin,active FROM users ORDER BY admin DESC,name")]
+        return [dict(r) for r in self.db.execute(
+            "SELECT users.name,admin,active,identities.name IS NOT NULL AS oidc FROM users "
+            "LEFT JOIN identities ON users.name=identities.name ORDER BY admin DESC,users.name")]
+
+    def external(self, name):
+        return self.db.execute("SELECT 1 FROM identities WHERE name=?", (name,)).fetchone() is not None
 
     def workspace(self, row):
         c = self.cfg
@@ -117,7 +127,8 @@ class Site:
 
     def profile(self, row):
         cfg = self.settings(row)
-        return {"name": row["name"], "admin": bool(row["admin"]), "folder": row["folder"],
+        return {"name": row["name"], "admin": bool(row["admin"]), "oidc": self.external(row["name"]),
+                "folder": row["folder"],
                 "root": self.display_root(row, cfg), "cleanup": cfg.cleanup, "connections": cfg.connections,
                 "max_connections": self.cfg.connections, "source_connections": cfg.source_connections,
                 "connection_guides": {kind: {"name": LABELS[kind], **asdict(guide)}
@@ -146,19 +157,38 @@ class Site:
             if self.account(name):
                 raise Problem("该用户名已存在")
             salt, hashed = await asyncio.to_thread(make_password, password)
-            port = self.cfg.go_port if admin else self.pick_port()
-            if not admin:
-                root, state = self.workspace({"admin": False, "name": name})
-                if root.exists() or state.exists():
-                    raise Problem("已有同名目录，请使用其他用户名")
-                root.mkdir(parents=True)
-                state.mkdir(parents=True)
-            with self.db:
-                self.db.execute("INSERT INTO users(name,admin,salt,digest,go_port) VALUES (?,?,?,?,?)",
-                                (name, int(admin), salt, hashed, port))
-            if admin:
-                self.setup_key = None
-            return self.account(name)
+            return self._insert(name, admin, salt, hashed)
+
+    def _insert(self, name, admin, salt, hashed, identity=None):
+        port = self.cfg.go_port if admin else self.pick_port()
+        if not admin:
+            root, state = self.workspace({"admin": False, "name": name})
+            if root.exists() or state.exists():
+                raise Problem("已有同名目录，请使用其他用户名")
+            root.mkdir(parents=True)
+            state.mkdir(parents=True)
+        with self.db:
+            self.db.execute("INSERT INTO users(name,admin,salt,digest,go_port) VALUES (?,?,?,?,?)",
+                            (name, int(admin), salt, hashed, port))
+            if identity:
+                self.db.execute("INSERT INTO identities VALUES (?,?,?)", (*identity, name))
+        if admin:
+            self.setup_key = None
+            if self.cfg.container:
+                (self.cfg.state / "setup-url").unlink(missing_ok=True)
+        return self.account(name)
+
+    def oidc_account(self, issuer, sub, preferred, allow_new):
+        # No await between lookup and insert. Never attach an identity by display name.
+        identity = issuer, sub
+        row = self.db.execute("SELECT name FROM identities WHERE issuer=? AND subject=?", identity).fetchone()
+        if row:
+            return self.account(row["name"])
+        if self.empty() or not allow_new:
+            return None
+        prefix = re.sub(r"[^a-z0-9_\-\u4e00-\u9fff]", "", str(preferred).lower())[:16]
+        name = "oidc-" + (prefix + "-" if prefix else "") + secrets.token_hex(5)
+        return self._insert(name, False, secrets.token_bytes(16), secrets.token_bytes(32), identity)
 
     async def verify(self, name, password):
         name = username(name)
@@ -172,7 +202,7 @@ class Site:
             if len(attempts) >= 8:
                 raise Problem("尝试次数过多，请稍后再试")
             hashed = await asyncio.to_thread(digest, password, row["salt"] if row else bytes(16))
-            if not row or not row["active"] or not hmac.compare_digest(row["digest"], hashed):
+            if not row or not row["active"] or self.external(name) or not hmac.compare_digest(row["digest"], hashed):
                 attempts.append(now)
                 raise Problem("用户名或密码不正确，或账号已停用")
             attempts.clear()
@@ -191,7 +221,7 @@ class Site:
         token = secrets.token_urlsafe(32)
         session = Session(row["name"], secrets.token_urlsafe(24), now + LIFETIME, secrets.token_bytes(32))
         self.sessions[token] = session
-        response.set_cookie(self.cookie, token, max_age=LIFETIME, httponly=True, samesite="strict")
+        response.set_cookie(self.cookie, token, max_age=LIFETIME, httponly=True, secure=self.secure, samesite="strict")
         return self.session_data(session)
 
     def session(self, request):
@@ -210,6 +240,8 @@ class Site:
     async def update_user(self, name, *, password=None, active=None):
         async with self.lock:
             if password is not None:
+                if self.external(name):
+                    raise Problem("OpenID 账号的密码由身份提供方管理")
                 salt, hashed = await asyncio.to_thread(make_password, password)
                 with self.db:
                     self.db.execute("UPDATE users SET salt=?,digest=? WHERE name=?", (salt, hashed, name))

@@ -74,14 +74,16 @@ class Gopeed:
                 self.notice = "已重连现有 Gopeed，进程上传限速状态未知"
                 await self.configure()
                 return
-        env = {k: v for k,v in os.environ.items() if not k.upper().startswith("GOPEED_")}
+        env = {k: v for k,v in os.environ.items() if not k.upper().startswith(("GOPEED_", "OIDC_", "PORTAL_"))}
         env.update(GOPEED_ADDRESS="127.0.0.1", GOPEED_PORT=str(cfg.go_port),
                    GOPEED_USERNAME="portal-gun", GOPEED_PASSWORD=secrets.token_urlsafe(32),
                    GOPEED_APITOKEN=self.token, GOPEED_STORAGEDIR=str(cfg.state / "gopeed"))
         self.process = subprocess.Popen([str(cfg.executable)], cwd=cfg.state, env=env,
-            creationflags=subprocess.CREATE_NO_WINDOW, stdin=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0, stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if cfg.p2p_upload_kib:
+        if cfg.p2p_upload_kib and os.name != "nt":
+            self.notice = "当前平台未应用 Windows 进程上传限速，请在宿主机限制出站流量"
+        elif cfg.p2p_upload_kib:
             try:
                 self.bandwidth_job = limit_outgoing(self.process, cfg.p2p_upload_kib)
             except OSError as exc:

@@ -1,0 +1,11 @@
+**
+!Dockerfile
+!requirements.lock
+!LICENSE
+!portal_gun/
+!portal_gun/*.py
+!portal_gun/ui/
+!portal_gun/ui/*.html
+!portal_gun/ui/*.css
+!portal_gun/ui/*.js
+!portal_gun/ui/banner.png

@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import os
 import secrets
 import socket
 import sys
@@ -17,11 +18,15 @@ async def run():
     parser.add_argument("--headless", action="store_true", help="不在 NAS 上自动打开网页")
     args = parser.parse_args()
     cfg = Settings.load()
+    if os.name != "nt":
+        from .vault import load_cipher
+        load_cipher()
     key = secrets.token_urlsafe(32)
     app = application(cfg, key)
     setup = app.state.site.empty()
     host = "127.0.0.1" if setup else cfg.lan_ip or "127.0.0.1"
-    url = f"http://{host}:{cfg.port}/" + (f"#{key}" if setup else "")
+    origin = cfg.public_url or f"http://{host}:{cfg.port}"
+    url = origin + "/" + (f"#{key}" if setup else "")
     with socket.socket() as sock:
         sock.bind((cfg.listen_host, cfg.port))
         server = uvicorn.Server(uvicorn.Config(app, access_log=False, proxy_headers=False,
@@ -30,8 +35,16 @@ async def run():
             while not server.started:
                 await asyncio.sleep(0.1)
             title = "首次创建管理员（请勿分享）" if setup else "登录下载站"
-            print(f"\n{APP_NAME} · {title}\n{url}\n\n按 Ctrl+C 停止服务。", flush=True)
-            if not args.headless:
+            if cfg.container and setup:
+                # Do not leak the first administrator's one-time URL to container logs.
+                target = cfg.state / "setup-url"
+                target.unlink(missing_ok=True)
+                with os.fdopen(os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as out:
+                    out.write(url + "\n")
+                print("首次启动，请从容器内读取 /data/setup-url 创建管理员。", flush=True)
+            else:
+                print(f"\n{APP_NAME} · {title}\n{url}\n\n按 Ctrl+C 停止服务。", flush=True)
+            if not args.headless and not cfg.container:
                 await asyncio.to_thread(webbrowser.open, url)
 
         launch = asyncio.create_task(announce())
